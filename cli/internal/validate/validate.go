@@ -1,7 +1,14 @@
-// Package validate parses and validates an airchain node manifest
-// against the Node Manifest JSON Schema (loaded from disk, never
-// embedded). The draft spec has one version, 0.1, and
-// one schema, docs/spec/node-manifest.schema.json.
+// Package validate parses an airchain document and validates it
+// against the JSON Schema for its kind: a node manifest against
+// node-manifest.schema.json, an airchain file against
+// airchain-spec.schema.json and a sub-chain against subchain.schema.json.
+// The three schemas are built into the binary (schemas.go), as copies of
+// the files in docs/spec; a caller may name one schema file instead. The
+// draft spec has one version, 0.1.
+//
+// This is the schema check only. Rules that need the referenced
+// manifests resolved (airchain-spec.md Part 5, the resolver- and
+// runtime-level rules) are not checked here.
 package validate
 
 import (
@@ -9,7 +16,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 	"strings"
 
 	"github.com/santhosh-tekuri/jsonschema/v5"
@@ -44,6 +50,9 @@ type Result struct {
 	File   string
 	Valid  bool
 	Issues []Issue
+	// Kind is the document's top-level kind ("" when it declares none),
+	// which picks the schema.
+	Kind string
 	// ManifestVersion is the declared metadata.manifestVersion ("" when
 	// the manifest does not declare one), recorded once parsing
 	// succeeded.
@@ -55,19 +64,16 @@ type Result struct {
 
 // Options modify validation behavior.
 type Options struct {
-	// SchemaPath is an explicit schema file. When empty, the schema at
-	// SchemaRelPath is located by walking up from SearchDir, then from
-	// the manifest's own directory.
+	// SchemaPath is an explicit schema file, used whatever the
+	// document's kind. When empty, the built-in schema for the
+	// document's kind (SchemaFiles) is used.
 	SchemaPath string
-	// SearchDir is an extra start point for the schema discovery walk,
-	// tried before the manifest's directory. Callers whose manifest may
-	// live outside the repo (temp files, downstream authors running the
-	// CLI from a checkout) pass their working directory here.
-	SearchDir string
 }
 
-// File validates the YAML manifest at path against the Node Manifest
-// schema, or against opts.SchemaPath when that is set.
+// File validates the YAML document at path against the schema for its
+// kind, or against opts.SchemaPath when that is set. A document with no
+// kind is checked as a node manifest, so the schema reports the missing
+// field.
 func File(path string, opts Options) (*Result, error) {
 	raw, err := os.ReadFile(path)
 	if err != nil {
@@ -86,6 +92,7 @@ func File(path string, opts Options) (*Result, error) {
 		res.Issues = append(res.Issues, Issue{Line: line, Message: "YAML parse: " + msg})
 		return res, nil
 	}
+	keepTimestampsAsStrings(&docNode)
 
 	// Convert to plain Go data for the schema validator.
 	decoded, err := nodeToInterface(&docNode)
@@ -94,6 +101,8 @@ func File(path string, opts Options) (*Result, error) {
 		return res, nil
 	}
 	res.Decoded = decoded
+	top, _ := decoded.(map[string]any)
+	res.Kind, _ = top["kind"].(string)
 
 	// The version marker is checked first so an unknown or mistyped
 	// version gets one clear message instead of a schema const error.
@@ -109,26 +118,29 @@ func File(path string, opts Options) (*Result, error) {
 		})
 		return res, nil
 	}
-	schemaPath := opts.SchemaPath
-	if schemaPath == "" {
-		schemaPath = findSchema(opts.SearchDir, filepath.Dir(path))
-		if schemaPath == "" {
-			return nil, fmt.Errorf("could not locate %s; pass --schema-path explicitly", SchemaRelPath)
-		}
+	kind := res.Kind
+	if kind == "" {
+		kind = KindNode
+	}
+	if _, known := SchemaFiles[kind]; !known && opts.SchemaPath == "" {
+		line, col := lookupYAMLPos(&docNode, "/kind")
+		res.Issues = append(res.Issues, Issue{
+			Path: "/kind", Line: line, Column: col,
+			Message: fmt.Sprintf("unknown kind %q; expected Node, Airchain or Subchain", kind),
+		})
+		return res, nil
 	}
 
-	compiler := jsonschema.NewCompiler()
-	compiler.Draft = jsonschema.Draft2020
-	schemaBytes, err := os.ReadFile(schemaPath)
-	if err != nil {
-		return nil, fmt.Errorf("read schema: %w", err)
+	var schema *jsonschema.Schema
+	if opts.SchemaPath != "" {
+		schema, err = compileFile(opts.SchemaPath)
+	} else {
+		var schemas map[string]*jsonschema.Schema
+		schemas, err = SpecSchemas()
+		schema = schemas[kind]
 	}
-	if err := compiler.AddResource(schemaPath, bytes.NewReader(schemaBytes)); err != nil {
-		return nil, fmt.Errorf("register schema: %w", err)
-	}
-	schema, err := compiler.Compile(schemaPath)
 	if err != nil {
-		return nil, fmt.Errorf("compile schema: %w", err)
+		return nil, err
 	}
 
 	if err := schema.Validate(decoded); err != nil {
@@ -143,6 +155,38 @@ func File(path string, opts Options) (*Result, error) {
 
 	res.Valid = true
 	return res, nil
+}
+
+// compileFile compiles one schema file, resolving any relative $refs
+// against the file's own location.
+func compileFile(path string) (*jsonschema.Schema, error) {
+	compiler := jsonschema.NewCompiler()
+	compiler.Draft = jsonschema.Draft2020
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return nil, fmt.Errorf("read schema: %w", err)
+	}
+	if err := compiler.AddResource(path, bytes.NewReader(raw)); err != nil {
+		return nil, fmt.Errorf("register schema %s: %w", path, err)
+	}
+	schema, err := compiler.Compile(path)
+	if err != nil {
+		return nil, fmt.Errorf("compile schema %s: %w", path, err)
+	}
+	return schema, nil
+}
+
+// keepTimestampsAsStrings retags plain timestamp scalars (metadata.created:
+// 2026-08-17T09:00:00Z) as strings. yaml.v3 would decode them to
+// time.Time, which is not a JSON type; the schema expects a date-time
+// string, which is what a YAML-to-JSON conversion produces.
+func keepTimestampsAsStrings(n *yaml.Node) {
+	if n.Kind == yaml.ScalarNode && n.ShortTag() == "!!timestamp" {
+		n.Tag = "!!str"
+	}
+	for _, c := range n.Content {
+		keepTimestampsAsStrings(c)
+	}
 }
 
 // collectIssues flattens the jsonschema ValidationError tree into our

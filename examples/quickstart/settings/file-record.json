@@ -1,0 +1,10 @@
+{
+  "output_file": "/recordings/output.mp4",
+  "container_format": "mp4",
+  "video_bitrate_kbps": 4000,
+  "video_preset": "veryfast",
+  "audio_bitrate_kbps": 192,
+  "width": 1920,
+  "height": 1080,
+  "frame_rate": 59.94
+}

@@ -1,0 +1,91 @@
+{
+  "source": "catalog/example/file-record.manifest.airchain.yaml",
+  "ref": "example/file-record",
+  "name": "file-record",
+  "settingsEndpoint": {
+    "port": 8080,
+    "path": "/settings"
+  },
+  "nmosEndpoint": {
+    "port": 3212
+  },
+  "config": [
+    {
+      "id": "output_file",
+      "type": "string",
+      "required": true,
+      "default": "/recordings/output.mp4"
+    },
+    {
+      "id": "container_format",
+      "type": "enum",
+      "default": "mp4",
+      "values": [
+        "mp4",
+        "mkv"
+      ]
+    },
+    {
+      "id": "video_bitrate_kbps",
+      "type": "integer",
+      "default": 8000,
+      "range": [
+        500,
+        50000
+      ]
+    },
+    {
+      "id": "video_preset",
+      "type": "enum",
+      "default": "veryfast",
+      "values": [
+        "ultrafast",
+        "superfast",
+        "veryfast",
+        "faster",
+        "fast",
+        "medium",
+        "slow"
+      ]
+    },
+    {
+      "id": "audio_bitrate_kbps",
+      "type": "integer",
+      "default": 192,
+      "range": [
+        32,
+        320
+      ]
+    },
+    {
+      "id": "width",
+      "type": "enum",
+      "default": 1920,
+      "values": [
+        1280,
+        1920
+      ]
+    },
+    {
+      "id": "height",
+      "type": "enum",
+      "default": 1080,
+      "values": [
+        720,
+        1080
+      ]
+    },
+    {
+      "id": "frame_rate",
+      "type": "enum",
+      "default": 29.97,
+      "values": [
+        29.97,
+        59.94,
+        25,
+        50,
+        24
+      ]
+    }
+  ]
+}

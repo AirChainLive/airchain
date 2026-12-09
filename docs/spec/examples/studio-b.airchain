@@ -1,0 +1,191 @@
+# Example: sub-chains (Airchain File 0.1).
+#
+# Demonstrates:
+#   - spec.subchains[]: two instances of the published sub-chain
+#     acme/source-conditioning, one per camera, with different params.
+#     There is no for-each: two cameras means two instances, written out.
+#     Each instance expands into '<instanceId>/conform', '/reframe' and
+#     '/perception'.
+#   - spec.definitions.subchains: a facility profile that is not
+#     published (wide-conform: conform only, no reframe, no perception),
+#     instantiated as local:wide-conform for the locked-off wide camera.
+#   - Connections are the only wiring: they feed instance inputs
+#     (to: cam1_cond.video_in) and read instance outputs by name:
+#     cam1_cond.vcam-0 is the first member of the vcam family of instance
+#     cam1_cond. A connection never names an inner node: the inside of an
+#     instance is reached only through its boundary ports.
+#   - Every crossing is a node: the cameras enter through
+#     acme/st2110-receive and the monitor wall is fed by acme/st2110-send.
+#   - Open inputs: the switcher's inputs 7 and 8 each need a source
+#     linked to them. The file says only that; whoever imports it links
+#     their own sources.
+#   - Licences by product: each conditioning instance pins the
+#     perception licence with licenses[] by product ref, so the file
+#     never names a node inside an instance.
+#   - Placement and ST 2022-7 path on an instance: cam1_cond and
+#     cam2_cond each set placement and fabric. The values apply to every
+#     node the instance expands to, so camera 1's conditioning runs on
+#     the red path and camera 2's on the blue. Nothing inside a
+#     sub-chain carries these fields.
+#   - Sharing: the file is published as acme/studio-b. Its metadata
+#     carries the publisher, the version and a description, and every
+#     ref pins an exact version, the refs inside the local definition
+#     included (Part 2, "Sharing an airchain").
+#
+# Refs are illustrative: acme/* is a fictional vendor.
+
+apiVersion: airchain.io/v1
+kind: Airchain
+
+metadata:
+  name: studio-b
+  version: 1.0.0
+  publisher: acme
+  ref: acme/studio-b
+  author: example-operations
+  description: |
+    Two conditioned cameras reframed into virtual cameras, one wide
+    camera, and a vision switcher feeding the gallery monitor wall.
+  tags: [example, subchain, virtual-camera]
+  manifestVersion: "0.1"
+
+spec:
+  requirements:
+    deployment:
+      type: on-prem
+      zones: [machine-room]
+
+  definitions:
+    subchains:
+      wide-conform:
+        description: House-format conform for a locked-off camera. No reframe, no perception.
+        params:
+          - id: width
+            type: integer
+            default: 1920
+          - id: height
+            type: integer
+            default: 1080
+        inputs:
+          - id: video_in
+            required: true
+            media: { type: video/v210 }
+        outputs:
+          - id: conformed
+            media: { type: video/v210 }
+        nodes:
+          - id: conform
+            ref: acme/frame-conform@1.2.0
+            config:
+              width: { $param: width }
+              height: { $param: height }
+              frame_rate: { numerator: 50, denominator: 1 }
+        connections:
+          - { from: $inputs.video_in, to: conform.video_in }
+          - { from: conform.video_out, to: $outputs.conformed }
+
+  subchains:
+    - id: cam1_cond
+      ref: acme/source-conditioning@0.1.0
+      displayName: Camera 1 conditioning
+      params:
+        virtual_cameras: 3
+        framing: faces
+      licenses:
+        - { ref: acme/perception-tap, secretRef: perception_license }
+      # These apply to cam1_cond/conform, cam1_cond/reframe and
+      # cam1_cond/perception alike.
+      placement:
+        zone: machine-room
+        resources: { gpu: required }
+      fabric: red
+      layout: { x: 300, y: 100 }
+
+    - id: cam2_cond
+      ref: acme/source-conditioning@0.1.0
+      displayName: Camera 2 conditioning
+      params:
+        virtual_cameras: 2
+        framing: action
+        perception_model: scene-v2
+      licenses:
+        - { ref: acme/perception-tap, secretRef: perception_license }
+      placement:
+        zone: machine-room
+        resources: { gpu: required }
+      fabric: blue
+      layout: { x: 300, y: 350 }
+
+    - id: cam3_wide
+      ref: local:wide-conform
+      displayName: Wide conform
+      layout: { x: 300, y: 600 }
+
+  nodes:
+    # Crossings in: three cameras on the ST 2110 fabric.
+    - id: cam1
+      ref: acme/st2110-receive@1.0.0
+      displayName: Camera 1
+      config:
+        sender_id: 3f1c2a90-6d4e-4b7a-9c21-7e5d8f0a1b11
+        device_id: 9d2e4f60-1a3b-4c5d-8e7f-0a1b2c3d4e51
+      layout: { x: 50, y: 100 }
+
+    - id: cam2
+      ref: acme/st2110-receive@1.0.0
+      displayName: Camera 2
+      config:
+        sender_id: 5a7b9c1d-2e3f-4a5b-8c6d-7e8f9a0b1c22
+        device_id: 9d2e4f60-1a3b-4c5d-8e7f-0a1b2c3d4e51
+      layout: { x: 50, y: 350 }
+
+    - id: cam3
+      ref: acme/st2110-receive@1.0.0
+      displayName: Wide
+      config:
+        sender_id: 7c9d1e2f-3a4b-4c5d-9e6f-8a9b0c1d2e33
+        device_id: 9d2e4f60-1a3b-4c5d-8e7f-0a1b2c3d4e51
+      layout: { x: 50, y: 600 }
+
+    - id: switcher
+      ref: acme/vision-switcher@3.0.0
+      displayName: Vision Switcher
+      # Inputs 7 and 8 each need a source linked to them (a replay
+      # server, a graphics engine). This file declares only that the
+      # inputs are open, never which source.
+      openInputs: [video_in_7, video_in_8]
+      config:
+        num_inputs: 9
+        programme_input: 6
+        preview_input: 0
+      layout: { x: 800, y: 350 }
+
+    # Crossing out: the gallery monitor wall.
+    - id: monitor_wall
+      ref: acme/st2110-send@1.0.0
+      displayName: Gallery Monitor Wall
+      config:
+        receiver_id: 1b2c3d4e-5f6a-4b7c-8d9e-0f1a2b3c4d55
+        device_id: 2c3d4e5f-6a7b-4c8d-9e0f-1a2b3c4d5e66
+      layout: { x: 1300, y: 350 }
+
+  connections:
+    # Feed the conditioning instances.
+    - { from: cam1.video_out, to: cam1_cond.video_in }
+    - { from: cam2.video_out, to: cam2_cond.video_in }
+    - { from: cam3.video_out, to: cam3_wide.video_in }
+
+    # Instance outputs to the switcher.
+    - { from: cam1_cond.vcam-0, to: switcher.video_in_0 }
+    - { from: cam1_cond.vcam-1, to: switcher.video_in_1 }
+    - { from: cam1_cond.vcam-2, to: switcher.video_in_2 }
+    - { from: cam2_cond.vcam-0, to: switcher.video_in_3 }
+    - { from: cam2_cond.vcam-1, to: switcher.video_in_4 }
+    - { from: cam1_cond.conformed, to: switcher.video_in_5 }
+    - { from: cam3_wide.conformed, to: switcher.video_in_6 }
+    - { from: switcher.video_out, to: monitor_wall.video_in }
+
+  secrets:
+    - id: perception_license
+      description: Licence key for acme/perception-tap, issued by the vendor.
+      usedBy: [cam1_cond, cam2_cond]

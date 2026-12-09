@@ -1,0 +1,58 @@
+{
+  "source": "catalog/example/file-loop.manifest.airchain.yaml",
+  "ref": "example/file-loop",
+  "name": "file-loop",
+  "settingsEndpoint": {
+    "port": 8080,
+    "path": "/settings"
+  },
+  "nmosEndpoint": {
+    "port": 3212
+  },
+  "config": [
+    {
+      "id": "input_file",
+      "type": "string",
+      "required": true
+    },
+    {
+      "id": "output_width",
+      "type": "integer",
+      "default": 1920,
+      "range": [
+        320,
+        3840
+      ]
+    },
+    {
+      "id": "output_height",
+      "type": "integer",
+      "default": 1080,
+      "range": [
+        240,
+        2160
+      ]
+    },
+    {
+      "id": "output_fps",
+      "type": "enum",
+      "default": 29.97,
+      "values": [
+        29.97,
+        59.94,
+        25,
+        50,
+        24
+      ]
+    },
+    {
+      "id": "loop_mode",
+      "type": "enum",
+      "default": "seek-to-zero",
+      "values": [
+        "seek-to-zero",
+        "once"
+      ]
+    }
+  ]
+}

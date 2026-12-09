@@ -1,0 +1,213 @@
+# Example: File Playlist (sequential N-file playback to MXL)
+#
+# Plays the video of a sequence of media files in order into one MXL
+# flow, optionally looping the whole playlist. Logical extension of
+# `file-loop`: the same player, GStreamer playbin into the `nmossink`
+# element of NvNmos, but it reads a JSON playlist instead of a single
+# path. The node writes video only: it writes no audio flow.
+#
+# playbin takes the next file before the current one ends, and a second,
+# live pipeline writes the flow at the output rate from the latest decoded
+# frame. The MXL writer and the node's NMOS Sender stay as they are from
+# file to file. There is no transition effect.
+#
+# Draft 0.1 shape: flow ids and the Domain path are not
+# configuration parameters. The runtime hands the node its Domain through
+# MXL_DOMAIN (spec.integrations.mxl.domain). It stages the id of each
+# flow the node reads or writes over NMOS IS-05 and activates it, at the
+# port spec.integrations.nmos.endpoint declares (node-manifest section 6).
+# No health block is declared: the image serves no probe and no metric,
+# and emits no event. The node is live while its process runs
+# (node-manifest section 8.1).
+
+apiVersion: airchain.io/v1
+kind: Node
+metadata:
+  ref: example/file-playlist
+  name: file-playlist
+  version: 0.1.0
+  manifestVersion: '0.1'
+  publisher: example
+  license:
+    kind: free
+    summary: >
+      Apache-2.0. Free for any use including commercial. Decodes with GStreamer's
+      bundled plugin-good/bad/ugly + libav set; ensure your input files' codecs
+      are freely redistributable in your jurisdiction.
+    terms_url: https://github.com/AirChainLive/airchain/blob/main/LICENSE
+  image:
+    ref: example/file-playlist:0.1.0
+  homepage: https://github.com/AirChainLive/airchain/tree/main/docker/file-playlist
+  description: >
+    Plays the video of a sequence of media files in order into one MXL flow, with
+    optional per-item repeats and overall playlist looping. Files follow one
+    another with no transition effect. JSON playlist format.
+  tags:
+    - source
+    - file
+    - playlist
+    - playback
+    - demo
+    - mxl
+    - gstreamer
+spec:
+  role: source
+  provisioning:
+    type: container
+    image: ghcr.io/airchainlive/file-playlist:0.1.0
+    platforms:
+      - linux/amd64
+      - linux/arm64
+    user: '1000:1000'
+  inputs: []
+  outputs:
+    - id: video_out
+      displayName: Video (MXL)
+      media:
+        type: video/v210
+  storage:
+    - id: media
+      mountPath: /media
+      access: read
+      description: The playlist file and the media files it names.
+  settingsEndpoint:
+    port: 8080
+    path: /settings
+  config:
+    - id: playlist_file
+      displayName: Playlist File Path
+      description: >
+        Absolute path inside the container to a JSON playlist file (array of `{file,
+        loops?}` objects), under the `media` storage: /media/playlist.json, for
+        example. Each `file` is the absolute path of a media file under the same
+        storage. `loops` is how many times the file plays: 1 by default, -1 for
+        without end.
+      type: string
+      required: true
+      requiresRestart: true
+    - id: output_width
+      displayName: Output Width
+      type: integer
+      default: 1920
+      range: [320, 3840]
+      unit: px
+      requiresRestart: true
+    - id: output_height
+      displayName: Output Height
+      type: integer
+      default: 1080
+      range: [240, 2160]
+      unit: px
+      requiresRestart: true
+    - id: output_fps
+      displayName: Output Frame Rate
+      type: enum
+      values: [29.97, 59.94, 25, 50, 24]
+      default: 29.97
+      requiresRestart: true
+    - id: playlist_loop
+      displayName: Loop Playlist
+      description: >
+        When true, the playlist starts again after its last item. When false, the
+        node plays the playlist once and then exits.
+      type: boolean
+      default: true
+      requiresRestart: true
+  resources:
+    requests:
+      cpu: '1'
+      memory: 512Mi
+    accelerators:
+      # Optional NVIDIA hardware decode: GStreamer decodebin picks the
+      # NVDEC decoders when the runtime exposes an NVIDIA GPU, and falls
+      # back to software decode otherwise.
+      - kind: gpu
+        use: optional
+        vendor: nvidia
+        apis:
+          - name: nvdec
+  integrations:
+    mxl:
+      version: '>=1.1.0 <2.0.0'
+      role:
+        - writer
+      flowTypes:
+        - video
+      domain:
+        env: MXL_DOMAIN
+    nmos:
+      endpoint:
+        port: 3212
+  lifecycle:
+    startup:
+      typicalSeconds: 3
+      maxSeconds: 15
+      readinessSignal: Sender video_out listed in the NMOS Node API
+    shutdown:
+      graceful: true
+      typicalSeconds: 1
+      signal: SIGTERM
+  license:
+    entitlement:
+      model: none
+    display:
+      name: Apache License 2.0
+      url: https://www.apache.org/licenses/LICENSE-2.0
+  ui:
+    displayName: Play a Sequence of Files to MXL
+    shortDescription: JSON playlist of media files; video to one MXL flow; optional
+      loop.
+    longDescription: |
+      Plays the video of a sequence of files in order into one MXL
+      flow; supports per-item repeat counts and overall playlist
+      looping. There is no transition effect between files: use a
+      downstream switcher / compositor for fades.
+
+      JSON playlist format. Each `file` is an absolute path in the
+      node's media storage:
+
+      ```json
+      [
+        {"file": "/media/clip-a.mp4", "loops": 1},
+        {"file": "/media/clip-b.mp4", "loops": 3}
+      ]
+      ```
+
+      See [`file-loop`](./file-loop) for the single-file variant.
+
+      Limitations:
+        * Video only. The node writes no audio flow.
+        * One pipeline for every play. playbin takes the next file
+          before the current one ends, so the flow keeps going.
+        * The output is BT.709, progressive, with square pixels,
+          whatever the files.
+        * The playlist file is read once, when playback starts. To
+          load a changed playlist, restart the node.
+        * No PTP discipline; file boundaries are not phase-aligned.
+    icon: builtin:playlist
+    categories:
+      - source
+      - file
+    tags:
+      - playlist
+      - sequence
+      - playback
+      - kiosk
+      - signage
+    color: '#5E35B1'
+    badge: community
+    config:
+      schemaRef: '#/spec/config'
+      layout:
+        groups:
+          - id: playlist
+            title: Playlist
+            fields:
+              - playlist_file
+              - playlist_loop
+          - id: output
+            title: Output Format
+            fields:
+              - output_width
+              - output_height
+              - output_fps

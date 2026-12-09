@@ -16,11 +16,23 @@
 //
 // Errors block (the CLI exits non-zero before publishing); warnings are
 // advisory and don't fail unless --strict is passed.
+//
+// The gates cover the three kinds a registry publishes (registry-api.md,
+// "Graph documents: sub-chains and airchains"). A node manifest gets
+// every gate except the two on refs. A sub-chain document gets the gates
+// on its description, tags, homepage and spec.ui, plus
+// subchain_unpinned_ref. An airchain gets the gates on its description,
+// tags and homepage, plus airchain_unpinned_ref; it has no spec.ui, so
+// the gates that read one do not apply to it. The gates on the licence
+// posture, images, health and examples apply to a node manifest only: a
+// licence belongs to a media function, and a graph document carries
+// none.
 package quality
 
 import (
 	"fmt"
 	"regexp"
+	"sort"
 	"strings"
 )
 
@@ -64,23 +76,92 @@ const minDisplayNameEdits = 3
 // minor / patch trio is required. See §10.1 image_ref_mutable_tag.
 var imageTagSemverPattern = regexp.MustCompile(`^\d+\.\d+\.\d+(-[A-Za-z0-9.-]+)?$`)
 
-// Check runs every quality gate against the parsed manifest and returns
-// a flat list of findings (errors first, then warnings, in rule order).
-// `m` is the result of yaml.Unmarshal into `any` (i.e. map[string]any
-// trees), which is what validate.File already produces in Result.Decoded.
+// The kinds of the two graph documents: a sub-chain and an airchain.
+const (
+	kindSubchain = "Subchain"
+	kindAirchain = "Airchain"
+)
+
+// The noun a finding uses for the document it describes.
+const (
+	nounNode     = "node"
+	nounSubchain = "sub-chain"
+	nounAirchain = "airchain"
+)
+
+// pinnedSpecifierPattern matches the version specifiers that keep a ref
+// inside one patch series: an exact version, a tilde range that names
+// at least major.minor (~1.2.0, ~1.2) and a patch wildcard (1.2.x,
+// 1.2.*). Every other specifier (a caret range, latest, a wider
+// wildcard) lets the ref move to a later minor or major version. See
+// subchain_unpinned_ref.
+var pinnedSpecifierPattern = regexp.MustCompile(
+	`^(?:~?\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?|~\d+\.\d+|\d+\.\d+\.[xX*])$`)
+
+// exactVersionPattern matches the one version specifier that names a
+// single version: MAJOR.MINOR.PATCH with an optional pre-release and
+// build metadata. See airchain_unpinned_ref.
+var exactVersionPattern = regexp.MustCompile(
+	`^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$`)
+
+// Check runs the quality gates that apply to the document's kind and
+// returns a flat list of findings (errors first, then warnings, in rule
+// order). `m` is the result of yaml.Unmarshal into `any` (i.e.
+// map[string]any trees), which is what validate.File already produces
+// in Result.Decoded. A document of kind Subchain gets the sub-chain
+// gates and one of kind Airchain the airchain gates; any other document
+// is checked as a node manifest.
 func Check(m any) []Finding {
+	switch kind, _ := getString(m, "kind"); kind {
+	case kindSubchain:
+		return checkSubchain(m)
+	case kindAirchain:
+		return checkAirchain(m)
+	}
+	return checkNode(m)
+}
+
+// checkNode runs the gates of a node manifest.
+func checkNode(m any) []Finding {
 	var out []Finding
 	out = append(out, checkDescriptionLength(m)...)
-	out = append(out, checkDisplayName(m)...)
+	out = append(out, checkDisplayName(m, nounNode)...)
 	out = append(out, checkLicense(m)...)
 	out = append(out, checkLicenseContact(m)...)
 	out = append(out, checkImageRefTag(m)...)
 	out = append(out, checkHealthEndpoints(m)...)
 	out = append(out, checkExamples(m)...)
 	out = append(out, checkHomepage(m)...)
-	out = append(out, checkTags(m)...)
-	out = append(out, checkLongDescription(m)...)
+	out = append(out, checkTags(m, nounNode)...)
+	out = append(out, checkLongDescription(m, nounNode)...)
 	out = append(out, checkHealthBlock(m)...)
+	return out
+}
+
+// checkSubchain runs the gates of a sub-chain document. A sub-chain is
+// not a container and has no licence posture, health or examples of its
+// own, so the licence, image, health and examples gates are not among
+// them.
+func checkSubchain(m any) []Finding {
+	var out []Finding
+	out = append(out, checkDescriptionLength(m)...)
+	out = append(out, checkDisplayName(m, nounSubchain)...)
+	out = append(out, checkHomepage(m)...)
+	out = append(out, checkTags(m, nounSubchain)...)
+	out = append(out, checkLongDescription(m, nounSubchain)...)
+	out = append(out, checkUnpinnedRefs(m)...)
+	return out
+}
+
+// checkAirchain runs the gates of an airchain. Each reads metadata: an
+// airchain has no spec.ui, no licence posture, no image, and no health
+// or examples of its own, so the gates on those are not among them.
+func checkAirchain(m any) []Finding {
+	var out []Finding
+	out = append(out, checkDescriptionLength(m)...)
+	out = append(out, checkHomepage(m)...)
+	out = append(out, checkTags(m, nounAirchain)...)
+	out = append(out, checkAirchainRefs(m)...)
 	return out
 }
 
@@ -123,7 +204,7 @@ func checkDescriptionLength(m any) []Finding {
 	}}
 }
 
-func checkDisplayName(m any) []Finding {
+func checkDisplayName(m any, noun string) []Finding {
 	name, _ := getString(m, "metadata", "name")
 	publisher, _ := getString(m, "metadata", "publisher")
 	// displayName lives in spec.ui.displayName; metadata is closed.
@@ -152,7 +233,7 @@ func checkDisplayName(m any) []Finding {
 			Code:     "displayName_trivial",
 			Severity: SeverityError,
 			Path:     dnPath,
-			Message:  fmt.Sprintf("displayName %q is identical to metadata.publisher %q; use a human-readable node label", dn, publisher),
+			Message:  fmt.Sprintf("displayName %q is identical to metadata.publisher %q; use a human-readable %s label", dn, publisher, noun),
 		}}
 	}
 	if name != "" {
@@ -192,7 +273,7 @@ func checkLicense(m any) []Finding {
 		// form lets a registry gate acquisition.
 		msg := fmt.Sprintf("metadata.license is the SPDX-string form (%q); declare the object form {kind: free|commercial} and keep the SPDX identifier in summary so registries can gate acquisition", v)
 		return []Finding{{
-			Code:     "license_legacy_form",
+			Code:     "license_string_form",
 			Severity: SeverityWarning,
 			Path:     "/metadata/license",
 			Message:  msg,
@@ -226,7 +307,7 @@ func checkLicense(m any) []Finding {
 			Code:     "license_not_set",
 			Severity: SeverityError,
 			Path:     "/metadata/license",
-			Message:  "metadata.license must be an object {kind: ...} or legacy SPDX string",
+			Message:  "metadata.license must be an object {kind: ...} or an SPDX string",
 		}}
 	}
 }
@@ -238,7 +319,7 @@ func checkLicenseContact(m any) []Finding {
 	}
 	obj, ok := lic.(map[string]any)
 	if !ok {
-		return nil // legacy string / type-mismatch handled by checkLicense
+		return nil // string form and type mismatch are handled by checkLicense
 	}
 	kind, _ := obj["kind"].(string)
 	if kind != "commercial" {
@@ -294,14 +375,16 @@ func checkHealthEndpoints(m any) []Finding {
 	if !ok {
 		return nil
 	}
-	if hasNonEmptySlice(hm, "probes") || hasNonEmptySlice(hm, "metrics") {
+	// health_no_endpoints fires only when the block declares zero
+	// probes, zero metrics and zero events.
+	if hasNonEmptySlice(hm, "probes") || hasNonEmptySlice(hm, "metrics") || hasNonEmptySlice(hm, "events") {
 		return nil
 	}
 	return []Finding{{
 		Code:     "health_no_endpoints",
 		Severity: SeverityError,
 		Path:     "/spec/health",
-		Message:  "spec.health is present but defines no probes or metrics — either remove the empty block or add at least one liveness probe",
+		Message:  "spec.health is present but declares no probes, metrics or events; remove the empty block or declare at least one",
 	}}
 }
 
@@ -332,7 +415,7 @@ func checkHomepage(m any) []Finding {
 	}}
 }
 
-func checkTags(m any) []Finding {
+func checkTags(m any, noun string) []Finding {
 	v, ok := get(m, "metadata", "tags")
 	if ok && hasItems(v) {
 		return nil
@@ -341,15 +424,15 @@ func checkTags(m any) []Finding {
 		Code:     "no_tags",
 		Severity: SeverityWarning,
 		Path:     "/metadata/tags",
-		Message:  "metadata.tags is missing or empty — recommended so the node surfaces in registry search",
+		Message:  fmt.Sprintf("metadata.tags is missing or empty — recommended so the %s surfaces in registry search", noun),
 	}}
 }
 
-func checkLongDescription(m any) []Finding {
+func checkLongDescription(m any, noun string) []Finding {
 	if v, ok := getString(m, "spec", "ui", "longDescription"); ok && strings.TrimSpace(v) != "" {
 		return nil
 	}
-	msg := "spec.ui.longDescription is missing; recommended for richer node detail pages"
+	msg := fmt.Sprintf("spec.ui.longDescription is missing; recommended for richer %s detail pages", noun)
 	return []Finding{{
 		Code:     "no_long_description",
 		Severity: SeverityWarning,
@@ -369,6 +452,109 @@ func checkHealthBlock(m any) []Finding {
 		Path:     "/spec/health",
 		Message:  "spec.health is absent — recommended so the orchestrator has a liveness/readiness contract",
 	}}
+}
+
+// checkUnpinnedRefs is the sub-chain gate subchain_unpinned_ref: one
+// warning for each inner node ref and nested sub-chain ref whose version
+// specifier is wider than a patch range. The refs inside a sub-chain are
+// resolved when a chain file loads, so a wide specifier lets the
+// sub-chain expand differently over time. A localhost://<name> ref
+// carries no specifier and is not checked.
+func checkUnpinnedRefs(m any) []Finding {
+	var out []Finding
+	for _, list := range []string{"nodes", "subchains"} {
+		v, _ := get(m, "spec", list)
+		items, _ := v.([]any)
+		for i, item := range items {
+			obj, _ := item.(map[string]any)
+			ref, _ := obj["ref"].(string)
+			at := strings.LastIndexByte(ref, '@')
+			if at < 0 {
+				continue
+			}
+			specifier := ref[at+1:]
+			if pinnedSpecifierPattern.MatchString(specifier) {
+				continue
+			}
+			out = append(out, Finding{
+				Code:     "subchain_unpinned_ref",
+				Severity: SeverityWarning,
+				Path:     fmt.Sprintf("/spec/%s/%d/ref", list, i),
+				Message: fmt.Sprintf("spec.%s[%d].ref %q has a version specifier wider than a patch range, so the sub-chain can expand differently over time; pin an exact version or a patch range (for example ~1.2.0)",
+					list, i, ref),
+				Actual:   specifier,
+				Required: "an exact version or a patch range",
+			})
+		}
+	}
+	return out
+}
+
+// checkAirchainRefs is the airchain gate airchain_unpinned_ref: one
+// warning for each node ref and each sub-chain ref that is not an exact
+// version, in spec.nodes, in spec.subchains and in the body of every
+// local definition (spec.definitions.subchains). A shared airchain is
+// meant to reproduce: a range, a wildcard or latest lets it run
+// different nodes at another site or at another time. A local:<name>
+// ref names a definition in the same file and is not checked. A
+// localhost://<name> ref has no version and resolves through no
+// registry, so it gets the warning.
+func checkAirchainRefs(m any) []Finding {
+	var out []Finding
+	spec, _ := get(m, "spec")
+	out = append(out, unpinnedRefs(spec, "/spec", "spec")...)
+
+	defs, _ := get(m, "spec", "definitions", "subchains")
+	bodies, _ := defs.(map[string]any)
+	names := make([]string, 0, len(bodies))
+	for name := range bodies {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		out = append(out, unpinnedRefs(bodies[name],
+			"/spec/definitions/subchains/"+name,
+			"spec.definitions.subchains."+name)...)
+	}
+	return out
+}
+
+// unpinnedRefs returns an airchain_unpinned_ref warning for each entry
+// of body's nodes and subchains lists whose ref is not an exact version.
+// pointer and label name body in a JSON pointer and in a message.
+func unpinnedRefs(body any, pointer, label string) []Finding {
+	var out []Finding
+	for _, list := range []string{"nodes", "subchains"} {
+		v, _ := get(body, list)
+		items, _ := v.([]any)
+		for i, item := range items {
+			obj, _ := item.(map[string]any)
+			ref, _ := obj["ref"].(string)
+			if ref == "" || strings.HasPrefix(ref, "local:") {
+				continue
+			}
+			where := fmt.Sprintf("%s.%s[%d].ref %q", label, list, i, ref)
+			f := Finding{
+				Code:     "airchain_unpinned_ref",
+				Severity: SeverityWarning,
+				Path:     fmt.Sprintf("%s/%s/%d/ref", pointer, list, i),
+				Required: "an exact version",
+			}
+			at := strings.LastIndexByte(ref, '@')
+			switch {
+			case strings.HasPrefix(ref, "localhost://"):
+				f.Message = where + " names a node under local development, which no registry resolves, so the airchain cannot run at another site; publish the node and pin an exact version (for example 1.2.0)"
+				f.Actual = ref
+			case at >= 0 && exactVersionPattern.MatchString(ref[at+1:]):
+				continue
+			default:
+				f.Message = where + " is not an exact version, so the airchain can run different nodes at another site or at another time; pin an exact version (for example 1.2.0)"
+				f.Actual = ref[at+1:]
+			}
+			out = append(out, f)
+		}
+	}
+	return out
 }
 
 // ----- helpers -------------------------------------------------------

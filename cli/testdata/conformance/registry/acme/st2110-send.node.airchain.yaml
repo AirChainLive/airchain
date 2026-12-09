@@ -1,0 +1,38 @@
+# Conformance registry: acme/st2110-send, a free sink node that reads an
+# MXL video flow and transmits it to an ST 2110 receiver. A crossing out
+# of the graph is a node (principle 9).
+apiVersion: airchain.io/v1
+kind: Node
+metadata:
+  name: st2110-send
+  version: 1.0.0
+  manifestVersion: "0.1"
+  publisher: acme
+  ref: acme/st2110-send
+  license: { kind: free }
+spec:
+  role: sink
+  provisioning:
+    type: container
+    image: registry.example.com/acme/st2110-send:1.0.0
+  inputs:
+    - id: video_in
+      required: true
+      media: { type: video/v210 }
+  settingsEndpoint:
+    port: 8080
+  config:
+    - id: receiver_id
+      type: string
+      requiresRestart: true
+  integrations:
+    mxl:
+      supported: true
+      role: [reader]
+      flowTypes: [video]
+    nmos:
+      endpoint:
+        port: 8080
+  license:
+    entitlement:
+      model: none

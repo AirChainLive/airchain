@@ -23,15 +23,9 @@ import (
 	"time"
 )
 
-// DefaultRegistryURL is the local-review default. Per the
-// no-public-deploy memory, prod URLs are not baked in; operators set
-// AIRCHAIN_REGISTRY_URL or pass --registry to point at the public
-// instance.
-const DefaultRegistryURL = "http://localhost:3000"
-
-// PublicRegistryURL is the documented production hostname. Not used as
-// a default; surfaced in --help text and reachable via opt-in.
-const PublicRegistryURL = "https://airchain.live"
+// DefaultRegistryURL is the public registry, the registry a command
+// uses when neither --registry nor $AIRCHAIN_REGISTRY_URL names one.
+const DefaultRegistryURL = "https://airchain.live"
 
 // SchemaVersion is the X-Airchain-Schema-Version header value sent on
 // publish. The draft spec has one version, 0.1.
@@ -64,9 +58,8 @@ type Options struct {
 	// UserAgent overrides the default UA string.
 	UserAgent string
 	// AllowHTTP must be true to permit a plain http:// BaseURL. Default
-	// is https-only per spec §1. Local review is opted in via the
-	// caller (registry.DefaultRegistryURL is http://localhost which we
-	// allow loopback by default).
+	// is https-only per spec §1. A loopback address (a registry run
+	// locally) is allowed over http without it.
 	AllowHTTP bool
 }
 
@@ -128,12 +121,15 @@ type APIError struct {
 	Details    []ErrorDetail `json:"details,omitempty"`
 	RequestID  string        `json:"request_id,omitempty"`
 	// RawBody is the response body when we couldn't parse the canonical
-	// envelope — useful for diagnosing servers that don't yet conform.
+	// envelope — useful for diagnosing servers that do not conform.
 	RawBody string `json:"-"`
 }
 
-// ErrorDetail is one entry in APIError.Details.
+// ErrorDetail is one entry in APIError.Details. Code is set when the
+// entry refines the error's own code, as KIND_MISMATCH refines a 409
+// CONFLICT and a quality-gate code refines QUALITY_GATE_FAILED.
 type ErrorDetail struct {
+	Code    string `json:"code,omitempty"`
 	Path    string `json:"path,omitempty"`
 	Message string `json:"message"`
 }
@@ -164,6 +160,29 @@ func IsNotFound(err error) bool {
 func IsConflict(err error) bool {
 	var ae *APIError
 	return errors.As(err, &ae) && ae.HTTPStatus == http.StatusConflict
+}
+
+// IsKindMismatch reports whether err is a 409 that carries
+// KIND_MISMATCH: a publish of a kind other than the one the name
+// already has. A name keeps the kind of its first version: node,
+// sub-chain or airchain (registry-api.md, "Graph documents: sub-chains
+// and airchains"). A registry puts the code in a details entry of a 409
+// CONFLICT; the error's own code is read too.
+func IsKindMismatch(err error) bool {
+	const kindMismatch = "KIND_MISMATCH"
+	var ae *APIError
+	if !errors.As(err, &ae) || ae.HTTPStatus != http.StatusConflict {
+		return false
+	}
+	if ae.Code == kindMismatch {
+		return true
+	}
+	for _, d := range ae.Details {
+		if d.Code == kindMismatch {
+			return true
+		}
+	}
+	return false
 }
 
 // IsUnauthorized reports whether err is a 401.
@@ -286,7 +305,6 @@ type NodeListItem struct {
 	Description   string   `json:"description"`
 	Role          string   `json:"role"`
 	Tags          []string `json:"tags"`
-	LicenseTier   int      `json:"license_tier"`
 	LatestVersion string   `json:"latest_version"`
 	VersionsCount int      `json:"versions_count"`
 	PublishedAt   string   `json:"published_at"`
@@ -315,8 +333,7 @@ type SearchOptions struct {
 }
 
 // Search calls /v1/search?q=... per spec §4.6. If the registry returns
-// 404 (endpoint not yet shipped on F1), callers can fall back to List
-// with client-side filtering.
+// 404, callers can fall back to List with client-side filtering.
 func (c *Client) Search(opts SearchOptions) (*NodeListResponse, error) {
 	q := url.Values{}
 	if opts.Query != "" {
@@ -341,7 +358,7 @@ func (c *Client) Search(opts SearchOptions) (*NodeListResponse, error) {
 }
 
 // List calls /v1/nodes?... per spec §4.1. Used as a fallback for
-// search when /v1/search isn't deployed yet.
+// search when a registry does not serve /v1/search.
 func (c *Client) List(opts SearchOptions) (*NodeListResponse, error) {
 	q := url.Values{}
 	if opts.Query != "" {
@@ -367,14 +384,19 @@ func (c *Client) List(opts SearchOptions) (*NodeListResponse, error) {
 	return &out, nil
 }
 
-// ResolveResponse mirrors /v1/resolve per spec §4.5.
+// ResolveResponse mirrors /v1/resolve per spec §4.5. Kind is "Node",
+// "Subchain" or "Airchain": a sub-chain and an airchain resolve through
+// the same endpoint as a node, and the kind says which document the
+// version holds (registry-api.md, "Graph documents: sub-chains and
+// airchains").
 type ResolveResponse struct {
 	Ref            string `json:"ref"`
 	Publisher      string `json:"publisher"`
 	Name           string `json:"name"`
 	Version        string `json:"version"`
+	Kind           string `json:"kind"`
 	ManifestURL    string `json:"manifest_url"`
-	ManifestSHA256 string `json:"manifest_sha256"`
+	ManifestDigest string `json:"manifest_digest"`
 	Yanked         bool   `json:"yanked"`
 	Deprecated     bool   `json:"deprecated"`
 }
@@ -394,9 +416,11 @@ func (c *Client) Resolve(ref string) (*ResolveResponse, error) {
 	return &out, nil
 }
 
-// FetchManifestYAML downloads the raw manifest YAML for the given
-// publisher/name@version. Returns the bytes plus the
-// X-Airchain-Schema-Version header (empty when unset).
+// FetchManifestYAML downloads the raw YAML of the document published as
+// publisher/name@version: a node manifest, or a sub-chain document or
+// an airchain file, which a registry serves from the same path. Returns
+// the bytes plus the X-Airchain-Schema-Version header (empty when
+// unset).
 func (c *Client) FetchManifestYAML(publisher, name, version string) ([]byte, string, error) {
 	if publisher == "" || name == "" || version == "" {
 		return nil, "", errors.New("publisher, name and version are required")
@@ -451,7 +475,10 @@ func (c *Client) GetMe() (*Me, error) {
 
 // ----- Publishing ---------------------------------------------------
 
-// PublishOptions configures a publish request.
+// PublishOptions configures a publish request. ManifestYAML is the
+// document as the author wrote it: a node manifest, a sub-chain
+// document or an airchain file. Its kind travels in the body, not in
+// the request.
 type PublishOptions struct {
 	Publisher    string
 	Name         string
@@ -461,13 +488,16 @@ type PublishOptions struct {
 // PublishResponse mirrors POST /v1/nodes/{publisher}/{name}/versions
 // per spec §5.1.
 type PublishResponse struct {
-	Ref            string           `json:"ref"`
-	Publisher      string           `json:"publisher"`
-	Name           string           `json:"name"`
-	Version        string           `json:"version"`
-	ManifestURL    string           `json:"manifest_url"`
-	ManifestSHA256 string           `json:"manifest_sha256"`
-	Warnings       []PublishWarning `json:"warnings,omitempty"`
+	Ref            string `json:"ref"`
+	Publisher      string `json:"publisher"`
+	Name           string `json:"name"`
+	Version        string `json:"version"`
+	ManifestURL    string `json:"manifest_url"`
+	ManifestDigest string `json:"manifest_digest"`
+	// URL is the document's page on the registry's website, when the
+	// registry gives one (§5.1).
+	URL      string           `json:"url,omitempty"`
+	Warnings []PublishWarning `json:"warnings,omitempty"`
 }
 
 // PublishWarning is a single advisory warning per spec §5.1.
@@ -581,7 +611,9 @@ func (c *Client) GetMyLicenses() (*MyLicensesResponse, error) {
 	return &out, nil
 }
 
-// Publish POSTs a manifest to /v1/nodes/{publisher}/{name}/versions.
+// Publish POSTs a node manifest, a sub-chain document or an airchain
+// file to /v1/nodes/{publisher}/{name}/versions. Every kind takes the
+// same endpoint, headers and body form.
 func (c *Client) Publish(opts PublishOptions) (*PublishResponse, error) {
 	if opts.Publisher == "" || opts.Name == "" {
 		return nil, errors.New("publish: publisher and name are required")

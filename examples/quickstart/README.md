@@ -1,9 +1,9 @@
 # airchain quickstart
 
-Run the airchain stack locally in ~90 seconds. No registry account,
-no broadcast hardware, no Kubernetes. Two containers + a shared MXL
-domain produce a playable MP4 on disk; the airchain CLI lets you
-preview the flow live in a native GStreamer window.
+Run an airchain graph locally with one command. No registry account, no
+broadcast hardware, no Kubernetes. Two media functions share an MXL
+Domain, a small platform service takes them live over NMOS, and a playable
+MP4 lands on disk.
 
 What you're running:
 
@@ -11,28 +11,37 @@ What you're running:
    test-pattern        mxl-domain          file-record
    ┌────────────┐     ┌─────────┐     ┌──────────────┐
    │ SMPTE bars │ ──> │   MXL   │ ──> │  H.264 + AAC │ ──> recordings/output.mp4
-   │ + 1 kHz    │     │ shmem   │     │   mp4mux     │
+   │ + tone     │     │ shmem   │     │   mp4mux     │
    └────────────┘     └─────────┘     └──────────────┘
        (writer)         (fabric)          (reader)
+          ▲                                  ▲
+          └──────── platform (IS-05) ────────┘
 ```
 
-The same MXL flow can also be read live by any GStreamer pipeline,
-which is what `airchain preview` does for you.
+The same graph is in the catalog as an airchain file:
+[`catalog/example/quickstart.airchain`](../../catalog/example/quickstart.airchain),
+published as `example/quickstart`. It names the two nodes by ref,
+connects the video flow and the audio flow, and carries the settings in
+`settings/`. The compose file here stands in for a runtime and runs that
+graph by hand. See [The same graph as an airchain](#the-same-graph-as-an-airchain).
+
+Each node is a container with two HTTP interfaces, both for the platform:
+
+- its settings endpoint, `GET` and `PUT` `/settings` on port 8080
+  ([node-manifest.md, section 8.2](../../docs/spec/node-manifest.md));
+- its NMOS APIs on port 3212: the IS-04 Node API, which lists the node's
+  Senders and Receivers, and the IS-05 Connection API, which takes each
+  flow live ([node-manifest.md, section 6](../../docs/spec/node-manifest.md)).
 
 ## Prerequisites
 
-* **Docker + Compose v2.** That's it for the headline demo.
-* **Linux kernel ≥ 5.x** with cgroup v2 (any modern distro). The
-  `tmpfs` MXL domain is the only non-portable bit; on macOS see the
-  Darwin section below.
-* (Optional) **The airchain CLI** for the live preview step — install
-  with `go install github.com/AirChainLive/airchain/cli/cmd/airchain@latest`
-  or grab a release from
-  <https://github.com/AirChainLive/airchain/releases>.
+* **Docker with Compose v2.** That's it for the headline demo.
+* On macOS, Docker Desktop. The MXL Domain is a tmpfs volume inside
+  Docker's Linux VM.
 
-First build is slow (~30–60 minutes) because Docker compiles the
-dmf-mxl/mxl SDK + the Rust GStreamer plugin from source. Subsequent
-runs are seconds.
+The first build is slow (about 30 minutes on 8 cores): Docker compiles the MXL
+SDK, its GStreamer plugin and the NMOS libraries from source. Later runs
+take seconds.
 
 ## Run it
 
@@ -42,119 +51,273 @@ cd airchain/examples/quickstart
 docker compose up --build
 ```
 
-After about 10 seconds, `./recordings/output.mp4` starts growing on
-disk. Stop the stack with **Ctrl-C** — `file-record` flushes a proper
-mux trailer on SIGTERM so the file is immediately playable in any
-media player (VLC, mpv, QuickTime, &c.):
+The two nodes start and wait for their settings. Then the `platform`
+service does a platform's job, in this order, and prints each step. Your
+Domain and flow ids differ; the NMOS ids of the nodes are the same on
+every run, because each derives from the node's host name and port:
+
+```
+[platform] wrote /mxl-domain/domain_def.json
+[platform] MXL Domain /mxl-domain, id c52d31c8-508c-41a4-ae37-52eb9d3f4e0f
+[platform] test-pattern settings in force: {"frame_rate": 59.94, "height": 1080, "pattern": 0, "width": 1920}
+[platform] file-record settings in force: {"audio_bitrate_kbps": 192, ..., "width": 1920}
+[platform] test-pattern.audio_out is 0e823b2f-f3a7-572b-b80f-1e517024f154 (test-pattern:audio_out)
+[platform] test-pattern.video_out is 0baaab34-2ba9-5ff4-b9d7-2050a8bbd9c4 (test-pattern:video_out)
+[platform] file-record.audio_in is 80b3a52f-b775-53a1-8bad-214979e55da1 (file-record:audio_in)
+[platform] file-record.video_in is b6537e74-8b94-554d-a536-3b6b89c16956 (file-record:video_in)
+[platform] test-pattern.video_out is active, writing flow bc6f62c4-5e1f-4113-9229-a127f5ff8538
+[platform] file-record.video_in is active, reading flow bc6f62c4-5e1f-4113-9229-a127f5ff8538
+[platform] test-pattern.audio_out is active, writing flow 8c52417c-5299-40e2-8d58-665c78142d03
+[platform] file-record.audio_in is active, reading flow 8c52417c-5299-40e2-8d58-665c78142d03
+[platform] the nodes are live
+```
+
+1. It writes the Domain's identity, `domain_def.json` with a new `id`,
+   into the MXL Domain.
+2. It sends each node the complete set of its settings with one `PUT`.
+   Each node starts its pipeline, and its Senders or Receivers appear in
+   its Node API.
+3. It matches each Sender and Receiver to a port of the node's manifest by
+   its group hint: `test-pattern:video_out` is the port `video_out`.
+4. It stages `"auto"` on each Sender and activates it, reads the flow id
+   the node chose from the Sender's `/active`, stages that flow id on the
+   matching Receiver and activates it.
+
+`./recordings/output.mp4` grows from then on. Stop the stack with
+**Ctrl-C**: `file-record` ends its stream and writes the end of the file,
+so it plays in any media player (VLC, mpv, QuickTime, &c.):
 
 ```bash
 mpv ./recordings/output.mp4
 ```
 
-You should see vivid SMPTE colour bars and hear a 1 kHz tone.
+You should see SMPTE colour bars and hear a 1 kHz tone at -18 dBFS on both
+channels.
 
-## Preview a live flow
+## Check it in one command
 
-While the stack is still up, open a second terminal and:
+With the two images built, `check-quickstart.sh` runs the same graph and
+checks it end to end: it starts the two nodes, runs the platform and
+checks that it reports "the nodes are live", checks that
+`recordings/output.mp4` grows, stops the stack, and plays the finished
+file's video and audio streams with `gst-launch-1.0`. Then
+it removes the recording, the containers and the Domain volume. It builds
+nothing, and it stops when `recordings/output.mp4` exists.
 
 ```bash
-# Bind-mount the in-container MXL domain so the CLI can see the flows.
-# (Linux only — on Darwin the volume is already host-visible.)
-sudo mkdir -p ./mxl-domain
-sudo mount --bind /var/lib/docker/volumes/airchain-quickstart_mxl-domain/_data ./mxl-domain
-
-# List flows.
-airchain preview --domain ./mxl-domain --list
-
-# Preview the video flow.
-airchain preview --domain ./mxl-domain 5fbec3b1-1b0f-417d-9059-8b94a47197ed
+./check-quickstart.sh                  # watches the recording for 10 s
+RUN_SECONDS=30 ./check-quickstart.sh
 ```
 
-A native window pops up showing the live SMPTE pattern. Ctrl-C the
-preview window to exit.
+The continuous integration of the images runs it on linux/amd64 and
+linux/arm64 ([`../../docker/README.md`](../../docker/README.md)). On a
+Linux host, the containers write the recording as uid 1000, so
+`recordings/` must be writable for that uid.
 
-> **The preview verb shells out to `gst-launch-1.0`** with the
-> [`gst-mxl-rs`][gst-mxl-rs] plugin from the dmf-mxl/mxl project.
-> Both must be on `PATH` (or `GST_PLUGIN_PATH` for the plugin). See
-> [Building the GStreamer MXL plugin][mxl-build] in the dmf-mxl docs
-> if you don't have it installed yet — or use the [`mxl-gst-sink`
-> binary][mxl-tools] from the same project as a fallback.
+## Look at the nodes
 
-[gst-mxl-rs]: https://github.com/dmf-mxl/mxl/tree/main/rust/gst-mxl-rs
-[mxl-build]: https://github.com/dmf-mxl/mxl/blob/main/docs/Building.md
-[mxl-tools]: https://github.com/dmf-mxl/mxl/blob/main/docs/Tools.md
+While the stack is up, from a second terminal. The settings in force:
+
+```bash
+curl -s http://127.0.0.1:8080/settings
+```
+
+```
+{"frame_rate":59.94,"height":1080,"pattern":0,"width":1920}
+```
+
+The test pattern's Senders, with the port each one writes:
+
+```bash
+curl -s http://127.0.0.1:3212/x-nmos/node/v1.3/senders/ \
+  | jq '.[] | {id, transport, port: .tags["urn:x-nmos:tag:grouphint/v1.0"][0]}'
+```
+
+The flow a Sender writes, from its IS-05 `/active`:
+
+```bash
+curl -s http://127.0.0.1:3212/x-nmos/connection/v1.2/single/senders/<sender id>/active
+```
+
+`file-record` serves the same on ports 8081 and 3213. The flows in the
+Domain, from inside a node:
+
+```bash
+docker compose exec test-pattern mxl-info -d /mxl-domain -l
+```
+
+## Off air and on air
+
+A node reads or writes a flow only while its Receiver or Sender is
+active. Take the recorder's video input off air, and the recording stops
+growing:
+
+```bash
+curl -s -X PATCH -H 'Content-Type: application/json' \
+  -d '{"master_enable": false, "activation": {"mode": "activate_immediate"}}' \
+  http://127.0.0.1:3213/x-nmos/connection/v1.2/single/receivers/<receiver id>/staged
+```
+
+To take everything live again, run the platform again:
+
+```bash
+docker compose run --rm platform
+```
+
+## Settings
+
+The files in `settings/` are the sets the platform sends. Each is a
+complete set: the values a chain file would carry, and the manifest's
+defaults for the rest. `file-record` has `width`, `height` and
+`frame_rate` too: its video Receiver accepts that one format, so they
+match the test pattern's.
+
+To change a setting, edit the file and send the set again. Set
+`"pattern": 18` in `settings/test-pattern.json` for a moving ball, then:
+
+```bash
+curl -s -X PUT -H 'Content-Type: application/json' \
+  --data-binary @settings/test-pattern.json http://127.0.0.1:8080/settings
+```
+
+```
+{"frame_rate":59.94,"height":1080,"pattern":18,"width":1920}
+```
+
+Every setting of the two nodes is `requiresRestart: true` in its
+manifest. The node stops its pipeline and starts it with the new values.
+The container keeps running, and `docker compose logs test-pattern` shows
+the change:
+
+```
+[settings-wrapper] a setting changed; restarting the tool
+[settings-wrapper] stopping the tool with SIGINT
+```
+
+The node's Senders come back with the same ids, inactive, so the
+recording stops growing. Run the platform again to take them live:
+`docker compose run --rm platform`.
+
+A node refuses a set it cannot apply. It answers `422`, gives the reason
+for each refused value and changes nothing. The same set with a `width`
+of 100 gets this answer:
+
+```
+{"errors":{"width":"must be between 320 and 3840"}}
+```
 
 ## What's in this directory
 
 | File | What it is |
 |---|---|
-| `docker-compose.yaml` | Two-service stack: `test-pattern` writer + `file-record` reader. Shared MXL volume. |
-| `flow-configs/video.json` | NMOS Flow JSON declaring the synthetic video flow (1080p59.94, v210). |
-| `flow-configs/audio.json` | NMOS Flow JSON declaring the synthetic audio flow (48 kHz, 2-channel Float32). |
+| `docker-compose.yaml` | The two nodes, `test-pattern` and `file-record`, the shared MXL Domain volume, and the one-shot `platform` service. |
+| `go-live.py` | The platform: writes the Domain's `domain_def.json`, pushes the settings, matches Senders and Receivers to ports by their group hints, and activates them over IS-05. Python standard library only. |
+| `check-quickstart.sh` | Runs the graph with the built images and checks that the flows go live and the recording grows and plays. |
+| `settings/test-pattern.json` | The settings sent to `test-pattern`: 1080p59.94 SMPTE bars. |
+| `settings/file-record.json` | The settings sent to `file-record`: MP4 at 4000 kbit/s, from 1080p59.94 video. |
 | `recordings/` | Bind-mount target for `file-record`'s output. Gitignored. |
+| `../../catalog/example/quickstart.airchain` | The same graph as an airchain file, in the catalog. |
 
-The container images are built from `../../docker/test-pattern/` and
-`../../docker/file-record/` in this repo (see those directories'
-`Dockerfile`s for the full multi-stage build).
+No file here holds a flow id. The nodes get every flow id over IS-05: the
+test pattern chooses each one when the platform stages `"auto"`, and the
+platform hands it to the recorder.
+
+The images are built from `../../docker/Dockerfile`, one target each. See
+[`../../docker/README.md`](../../docker/README.md) for what runs inside
+them.
+
+## The same graph as an airchain
+
+[`catalog/example/quickstart.airchain`](../../catalog/example/quickstart.airchain)
+declares what this directory runs. Its nodes and connections, without
+the comments and the display names:
+
+```yaml
+nodes:
+  - id: test-pattern
+    ref: example/test-pattern@0.1.0
+    config: { width: 1920, height: 1080, frame_rate: 59.94, pattern: 0 }
+  - id: file-record
+    ref: example/file-record@0.1.0
+    config:
+      output_file: /recordings/output.mp4
+      container_format: mp4
+      video_bitrate_kbps: 4000
+      video_preset: veryfast
+      audio_bitrate_kbps: 192
+      width: 1920
+      height: 1080
+      frame_rate: 59.94
+connections:
+  - { from: test-pattern.video_out, to: file-record.video_in }
+  - { from: test-pattern.audio_out, to: file-record.audio_in }
+```
+
+Each `config` is the set in `settings/<node>.json`, and each node id is
+the name of its service in `docker-compose.yaml`. Each connection is a
+pair of ports, and `go-live.py` connects the Sender of the one to the
+Receiver of the other. The file names no flow id, no MXL Domain and no
+host path: the compose file supplies those here, as a runtime does.
+
+With the airchain CLI, from the repository root:
+
+```bash
+airchain validate --quality catalog/example/quickstart.airchain
+airchain inspect example/quickstart
+airchain publish --dry-run catalog/example/quickstart.airchain
+```
+
+An airchain is published to a registry, found there and pulled from it,
+as a node manifest is. `airchain pull example/quickstart` fetches the
+file from a registry that holds it.
+[`catalog/example/file-playout.airchain`](../../catalog/example/file-playout.airchain)
+is a second one: `file-loop` into `file-record`.
 
 ## Swap pieces
 
-This is intentionally a small Lego set. Replace any of the three
-boxes:
-
-* **Source other than test-pattern.** Try `file-loop` (loops a video
-  file forever) or `file-playlist` (sequential N-file playback). Both
-  ship in `../../docker/file-{loop,playlist}/`. Drop a video file
-  into a bind-mount, point the env at it, restart the stack.
-* **A different sink.** `file-record` is one option; you can also
-  build any GStreamer pipeline that consumes `mxlsrc`. Set `mxlsrc
-  domain=/mxl-domain video-flow-id=...` and you're reading the same
-  flow.
-* **Run on real broadcast IO.** Bind a LAN source with a `spec.sources[]`
-  entry (`kind: external-source`, `protocol: omt` or `ndi`), send to the LAN
-  with an OMT or NDI sender node, or send SRT / RIST / UDP / RTMP out with
-  an egress node, from whichever vendor's registry entries you use. The
-  flow IDs above are the wire; everything else composes. Under an airchain
-  runtime, contribution feeds arrive as external sources and ST 2110
-  destinations are bound rather than instantiated — see the source and sink bindings in
+* **A source in place of test-pattern.** Try `file-loop` (loops the video
+  of a file) or `file-playlist` (plays a list of files). Both are targets
+  of `../../docker/Dockerfile`. Mount your media at `/media`, name the
+  file in the node's settings (`input_file` or `playlist_file`), and match
+  `file-record`'s `width`, `height` and `frame_rate` to the source's
+  output. Each writes one video flow and no audio flow, so connect only
+  `video_out` to `video_in`: the recorder's audio Receiver stays inactive.
+* **A different sink.** Any NMOS controller can read the test pattern's
+  Senders and connect them to Receivers of its own.
+* **Run on real broadcast IO.** Every crossing between MXL and the
+  outside world is a node: an NDI, OMT, SRT or ST 2110 receive node
+  writes MXL, and a send node reads it, from whichever vendor's registry
+  entries you use. The flows on the MXL domain are the wire; everything
+  else composes. An input fed from outside the file needs a source linked
+  to it: see principle 9 and "Open inputs" in
   [`docs/spec/airchain-spec.md`](../../docs/spec/airchain-spec.md).
-
-## Darwin / macOS
-
-The `tmpfs` domain volume doesn't apply on Darwin — Docker Desktop
-runs everything inside its own Linux VM, so the tmpfs is allocated
-there. The compose file works as-is, but the bind-mount step in the
-preview section needs the path inside the Linux VM rather than the
-host. Easier path: install the dmf-mxl/mxl tools directly on Darwin
-and use the on-host MXL domain (`/tmp/mxl` is the dmf-mxl/mxl docs
-default on Darwin). Compose with `target: /tmp/mxl` and the host bind
-becomes `~/.airchain/mxl-domain`.
 
 ## Troubleshooting
 
-* **`./recordings/output.mp4` is 0 bytes after Ctrl-C** — `file-record`
-  may not have started before you stopped the stack. Wait for
-  `[file-record] domain=/mxl-domain output=...` in the logs before
-  Ctrl-C, then ≥3 seconds for the mux trailer to flush.
-* **`airchain preview` says "mxlsrc not found"** — install
-  `gst-mxl-rs` per the [Building MXL][mxl-build] doc and set
-  `GST_PLUGIN_PATH` to its build output directory. The error message
-  includes the exact path.
-* **`airchain preview --list` says the domain doesn't exist** — the
-  bind-mount step above must run after `docker compose up` has started
-  the test-pattern container (which is what creates the volume).
-* **The first build takes forever** — yes, it compiles libmxl
-  (CMake + vcpkg) and the Rust plugin from source. The four
-  Dockerfiles share a base/builder stage so subsequent images reuse
-  the cache. Once images are pushed to ghcr.io (work in progress)
-  `docker compose pull` will skip the build entirely.
+* **The platform gives up waiting for a node's Senders or Receivers.**
+  The node did not start its pipeline. `docker compose logs <node>` shows
+  why; a node that refuses its settings answers `422`, and the platform
+  prints that answer.
+* **`./recordings/output.mp4` is 0 bytes after Ctrl-C.** The platform did
+  not activate the recorder's Receivers. Look for "the nodes are live" in
+  its output.
+* **The recording stopped after a settings change.** A change restarts
+  the node's pipeline, and its Senders and Receivers are inactive again.
+  Run `docker compose run --rm platform`.
+* **The first build takes forever.** It compiles libmxl (CMake and
+  vcpkg), the MXL GStreamer plugin, and the NMOS libraries (Conan) from
+  source. The four images share their build stages, so the next image
+  takes seconds.
 
 ## What's next
 
 You've just run an airchain composition end to end. From here:
 
-* Browse the catalog at <https://airchain.live> — pick a different
+* Browse the catalog at <https://airchain.live>: pick a different
   source or sink node, drop its image ref into a service.
+* Read [`quickstart.airchain`](../../catalog/example/quickstart.airchain),
+  this graph as a file, and write your own. An airchain is published to
+  a registry and pulled from it like a node.
 * Read the spec at <https://airchain.live/spec> to see the manifest
   format these images declare against.
 * Try `airchain validate` against your own manifest.

@@ -146,10 +146,7 @@ func TestDefaultPath_RespectsExplicitOverride(t *testing.T) {
 	}
 }
 
-func TestDefaultPath_FallsBackToHomeDotAirchainOnDarwin(t *testing.T) {
-	if runtime.GOOS != "darwin" {
-		t.Skip("macOS-specific fallback")
-	}
+func TestDefaultPath_UsesDotConfigWithoutXDG(t *testing.T) {
 	tmpHome := t.TempDir()
 	t.Setenv("HOME", tmpHome)
 	t.Setenv("XDG_CONFIG_HOME", "")
@@ -158,8 +155,8 @@ func TestDefaultPath_FallsBackToHomeDotAirchainOnDarwin(t *testing.T) {
 	if err != nil {
 		t.Fatalf("DefaultPath: %v", err)
 	}
-	if !strings.HasSuffix(got, ".airchain/credentials.toml") {
-		t.Errorf("expected ~/.airchain fallback when ~/.config absent, got %s", got)
+	if want := filepath.Join(tmpHome, ".config", "airchain", "credentials.toml"); got != want {
+		t.Errorf("DefaultPath = %q, want %q (no ~/.config needed beforehand)", got, want)
 	}
 }
 

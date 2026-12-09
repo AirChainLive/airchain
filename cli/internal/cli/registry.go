@@ -13,7 +13,7 @@ import (
 // resolveRegistryURL picks the registry URL with this precedence:
 //  1. --registry flag value (already read into the caller's local var)
 //  2. $AIRCHAIN_REGISTRY_URL
-//  3. registry.DefaultRegistryURL (http://localhost:3000)
+//  3. registry.DefaultRegistryURL (https://airchain.live)
 func resolveRegistryURL(flagValue string) string {
 	if flagValue != "" {
 		return flagValue

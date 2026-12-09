@@ -1,0 +1,471 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://airchain.live/schemas/airchain-spec.schema.json",
+  "title": "Airchain File 0.1",
+  "description": "Authoritative JSON Schema for the Airchain File format, draft 0.1 (unreleased). An airchain file describes a complete media processing graph: the node instances it runs (spec.nodes), including every crossing between MXL and the outside world (principle 9), the sub-chain instances it expands (spec.subchains), the typed connections between them, the inputs that need a source linked to them (openInputs), plus parameters, secrets, and runtime hints. The file is complete for the flow it describes: every media function on the path is a node in the file or in a sub-chain it places (principle 10). A file never carries an MXL Domain path or flow id; the runtime resolves both (AMWA BCP-007-03). An airchain file can be published to a registry under <publisher>/<name>@<version> and pulled from it (airchain-spec.md Part 2, Sharing an airchain); the metadata a registry requires on a published airchain is optional here, because a file that is never published needs none of it. Objects this schema leaves open accept unknown keys as editor or runtime metadata, which MUST NOT change what runs. See airchain-spec.md.",
+  "type": "object",
+  "required": ["apiVersion", "kind", "metadata", "spec"],
+  "properties": {
+    "apiVersion": {
+      "type": "string",
+      "description": "API group and version. This MUST be 'airchain.io/v1'.",
+      "const": "airchain.io/v1"
+    },
+    "kind": {
+      "type": "string",
+      "description": "Resource kind. MUST be 'Airchain' for an airchain file.",
+      "const": "Airchain"
+    },
+    "metadata": {
+      "type": "object",
+      "description": "Identifying information about the airchain itself. Only name and manifestVersion are required: a file that is never published needs nothing else. A published airchain is addressed as <publisher>/<name>@<version>, and a registry requires publisher, version and description on it (registry-api.md §5.7). publisher, ref, homepage and deprecated have the shapes they have on a sub-chain document (subchain.schema.json). The licences an airchain needs are those of the nodes it runs (airchain-spec.md Part 9, Licensing and health).",
+      "required": ["name", "manifestVersion"],
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "Lowercase, kebab-case identifier for this airchain. Combined with publisher and version for registry addressing: within a publisher, a name is a node, a sub-chain or an airchain, and only one of them.",
+          "pattern": "^[a-z][a-z0-9-]*$",
+          "maxLength": 128
+        },
+        "version": {
+          "type": "string",
+          "description": "Semantic version of the airchain (strict semver: MAJOR.MINOR.PATCH with optional pre-release / build metadata). A registry requires it on a published airchain.",
+          "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.-]+)?(?:\\+[0-9A-Za-z.-]+)?$"
+        },
+        "publisher": {
+          "type": "string",
+          "description": "Publisher identity and registry namespace the airchain is published under. A registry requires it on a published airchain.",
+          "pattern": "^[a-z0-9][a-z0-9-]*$"
+        },
+        "ref": {
+          "type": "string",
+          "description": "Canonical registry reference <publisher>/<name>. When present it MUST equal metadata.publisher + '/' + metadata.name. No field of a file takes the ref of an airchain: a person or a platform that wants to import the airchain resolves it.",
+          "pattern": "^[a-z0-9][a-z0-9-]*/[a-z][a-z0-9-]*$"
+        },
+        "homepage": {
+          "type": "string",
+          "description": "Homepage URL of the airchain: its documentation or source.",
+          "format": "uri"
+        },
+        "deprecated": {
+          "$ref": "node-manifest.schema.json#/$defs/metadataDeprecated",
+          "description": "The publisher's declaration that the airchain should not be imported anew: since, reason and replacement. A registry reports it when the airchain is resolved. No file refers to an airchain, so validation rule 12 does not reach it."
+        },
+        "author": {
+          "type": "string",
+          "description": "Author or team identity responsible for this airchain (e.g. 'example-operations'). Free text; the registry namespace is metadata.publisher."
+        },
+        "description": {
+          "type": "string",
+          "description": "Human-readable description of the airchain's purpose. A registry requires it on a published airchain."
+        },
+        "tags": {
+          "type": "array",
+          "description": "Free-form tags for registry search and filtering.",
+          "items": { "type": "string" }
+        },
+        "created": {
+          "type": "string",
+          "format": "date-time",
+          "description": "RFC3339 timestamp of initial creation."
+        },
+        "modified": {
+          "type": "string",
+          "format": "date-time",
+          "description": "RFC3339 timestamp of last modification."
+        },
+        "manifestVersion": {
+          "type": "string",
+          "description": "Airchain file format version. MUST be '0.1'. A runtime MUST reject a version it does not know.",
+          "const": "0.1"
+        }
+      },
+      "additionalProperties": true
+    },
+    "spec": {
+      "type": "object",
+      "description": "Airchain specification: parameters, requirements, node instances, sub-chain instances, local definitions, connections, secrets, and editor metadata. A key this schema does not define is editor or runtime metadata and MUST NOT change what runs. '$param' appears only inside spec.definitions.subchains.",
+      "properties": {
+        "parameters": {
+          "type": "array",
+          "description": "Airchain-level values set when the chain is deployed. Referenced as the string ${parameters.<id>} wherever a value is expected (node config, instance params); a validator substitutes the value and checks it against the parameter's declared type, then against the position (validation rule 7). A parameter that feeds an instance's params is fixed at deploy; changing it is a redeploy.",
+          "items": { "$ref": "#/$defs/parameter" }
+        },
+        "requirements": {
+          "type": "object",
+          "description": "Invariants the runtime must satisfy to execute this airchain.",
+          "properties": {
+            "totalLatencyBudgetMs": {
+              "type": "integer",
+              "description": "End-to-end latency budget in milliseconds; runtime MAY reject placements that cannot meet it.",
+              "minimum": 0
+            },
+            "deployment": {
+              "type": "object",
+              "description": "Deployment topology hints.",
+              "properties": {
+                "type": {
+                  "type": "string",
+                  "description": "Deployment mode: on-prem, cloud, hybrid, or edge.",
+                  "enum": ["on-prem", "cloud", "hybrid", "edge"]
+                },
+                "zones": {
+                  "type": "array",
+                  "description": "Named zones available for placement (facility names, cloud regions).",
+                  "items": { "type": "string" }
+                }
+              },
+              "additionalProperties": true
+            }
+          },
+          "additionalProperties": true
+        },
+        "nodes": {
+          "type": "array",
+          "description": "Node instances in the graph — the media functions, including every crossing between MXL and the outside world: an ingest is a role: source node and an egress a role: sink node. Each instance references a manifest by ref (open string) and binds per-instance config, placement, layout, ST2022-7 dataplane selectors, open inputs, and an optional license-secret pin. A ref whose resolved manifest carries metadata.deprecated MUST NOT appear in a new or edited file (validation rule 12).",
+          "items": { "$ref": "#/$defs/nodeInstance" }
+        },
+        "subchains": {
+          "type": "array",
+          "description": "Sub-chain instances. Each references a published sub-chain by ref or a local definition as 'local:<name>' and sets its params, and MAY set placement and ST2022-7 dataplane selectors for every node it expands to; connections feed its inputs and read its outputs as '<instanceId>.<portId>'. The runtime expands every instance into nodes and connections with ids '<instanceId>/<innerId>' before validation (airchain-spec.md Part 9). Outputs are referenced from connections as '<instanceId>.<outputId>'.",
+          "items": { "$ref": "#/$defs/subchainInstance" }
+        },
+        "definitions": {
+          "type": "object",
+          "description": "Definitions local to this file. They run nothing until instantiated.",
+          "properties": {
+            "subchains": {
+              "type": "object",
+              "description": "Sub-chains defined in this file for its own use, keyed by name and instantiated as 'local:<name>'. A definition has no registry entry of its own: it travels with the file that defines it.",
+              "propertyNames": { "pattern": "^[a-z][a-z0-9-]*$" },
+              "additionalProperties": { "$ref": "subchain.schema.json#/$defs/localDefinition" }
+            }
+          },
+          "patternProperties": {
+            "^x-[a-z0-9]+-[A-Za-z0-9_.-]+$": {}
+          },
+          "additionalProperties": false
+        },
+        "connections": {
+          "type": "array",
+          "description": "Graph edges, and the only wiring mechanism. Each connection points from '<id>.<output_port>' to '<id>.<input_port>'. Each id names a node instance or a sub-chain instance.",
+          "items": { "$ref": "#/$defs/connection" }
+        },
+        "secrets": {
+          "type": "array",
+          "description": "The secrets this airchain needs, by name. An entry holds no value and nothing about where a value is kept: the platform that runs the file asks for the value of each secret, keeps it and delivers it to the nodes that use it (airchain-spec.md Part 2). A node instance names its licence secret via license.secretRef, a sub-chain instance via licenses[]; a secret-ref setting, parameter or param takes the id of an entry. A crossing node's credentials (an SRT passphrase, a stream key) are secret-ref config values.",
+          "items": { "$ref": "#/$defs/secret" }
+        },
+        "editor": {
+          "type": "object",
+          "description": "Opaque-to-runtime metadata used by visual editors to preserve UI state across save/load cycles.",
+          "additionalProperties": true
+        }
+      },
+      "additionalProperties": true
+    }
+  },
+  "additionalProperties": true,
+  "allOf": [
+    {
+      "$comment": "Validation rule 17: '$param' appears only inside a sub-chain body (spec.definitions.subchains). Everywhere else in a chain file an object carrying '$param' is rejected.",
+      "properties": {
+        "metadata": { "$ref": "#/$defs/noParamRef" },
+        "spec": {
+          "properties": {
+            "parameters": { "$ref": "#/$defs/noParamRef" },
+            "requirements": { "$ref": "#/$defs/noParamRef" },
+            "nodes": { "$ref": "#/$defs/noParamRef" },
+            "subchains": { "$ref": "#/$defs/noParamRef" },
+            "connections": { "$ref": "#/$defs/noParamRef" },
+            "secrets": { "$ref": "#/$defs/noParamRef" },
+            "editor": { "$ref": "#/$defs/noParamRef" }
+          }
+        }
+      }
+    }
+  ],
+
+  "$defs": {
+    "noParamRef": {
+      "description": "Any JSON value in which no object carries a '$param' key. '$param' is a sub-chain body's whole-value parameter reference and means nothing in a chain file outside spec.definitions.subchains.",
+      "if": { "type": "object" },
+      "then": {
+        "not": { "required": ["$param"] },
+        "additionalProperties": { "$ref": "#/$defs/noParamRef" }
+      },
+      "items": { "$ref": "#/$defs/noParamRef" }
+    },
+
+    "identifier": {
+      "type": "string",
+      "description": "Identifier for a node instance or sub-chain instance. MUST be unique across both (validation rule 13). It cannot contain '/', which is reserved for the ids of expanded sub-chain elements.",
+      "pattern": "^[a-zA-Z_][a-zA-Z0-9_-]*$"
+    },
+
+    "endpoint": {
+      "type": "string",
+      "description": "Connection endpoint: '<id>.<port_id>'. The id names a node instance or sub-chain instance; the port is declared in the node's manifest or the sub-chain's boundary.",
+      "pattern": "^[a-zA-Z_][a-zA-Z0-9_-]*\\.[a-zA-Z_][a-zA-Z0-9_-]*$"
+    },
+
+    "layout": {
+      "type": "object",
+      "description": "Visual position (editor round-tripping). Opaque to the runtime.",
+      "properties": {
+        "x": { "type": "number" },
+        "y": { "type": "number" }
+      },
+      "additionalProperties": true
+    },
+
+    "parameter": {
+      "type": "object",
+      "description": "An airchain-level parameter exposed for runtime override.",
+      "required": ["id", "type"],
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Stable identifier; referenced via ${parameters.<id>}."
+        },
+        "type": {
+          "type": "string",
+          "description": "Parameter type. Mirrors the node manifest configParam type enumeration: 'secret-ref' takes the id of a spec.secrets[] entry, 'node-ref' the id of an element of this file.",
+          "enum": ["string", "number", "integer", "boolean", "enum", "object", "array", "secret-ref", "node-ref"]
+        },
+        "default": {
+          "description": "Default value if the runtime does not override."
+        },
+        "values": {
+          "type": "array",
+          "description": "For enum parameters: the list of allowed values."
+        },
+        "description": {
+          "type": "string",
+          "description": "Human-readable description of the parameter."
+        },
+        "unit": {
+          "type": "string",
+          "description": "Optional unit hint (e.g. 'ms', 'LUFS')."
+        }
+      },
+      "additionalProperties": true
+    },
+
+    "fabricPath": {
+      "type": "string",
+      "description": "ST2022-7 dataplane path selector. Pins a node instance, or every node a sub-chain instance expands to, to exactly one of the two redundant fabrics. Mutually exclusive with redundancy_mode: st2022-7 on the same entry.",
+      "enum": ["red", "blue"]
+    },
+
+    "redundancyMode": {
+      "type": "string",
+      "description": "High-level redundancy selector. 'none' (or absent) is a no-op; the runtime falls back to its single-fabric / operator-default behavior. 'st2022-7' schedules on both ST2022-7 dataplane paths simultaneously — the runtime materializes this as fabrics: ['blue','red'] (plural, alphabetically sorted) on its implementation artifact. Mutually exclusive with the singular fabric field on the same entry when set to 'st2022-7'.",
+      "enum": ["none", "st2022-7"]
+    },
+
+    "fabricExclusivity": {
+      "$comment": "Validation rule 11: fabric and redundancy_mode: 'st2022-7' are mutually exclusive on the same entry, a node instance or a sub-chain instance. redundancy_mode: 'none' does NOT conflict.",
+      "not": {
+        "type": "object",
+        "required": ["fabric", "redundancy_mode"],
+        "properties": {
+          "fabric": { "type": "string" },
+          "redundancy_mode": { "const": "st2022-7" }
+        }
+      }
+    },
+
+    "placement": {
+      "type": "object",
+      "description": "Hints for where the runtime should run a node instance, or every node a sub-chain instance expands to.",
+      "properties": {
+        "zone": {
+          "type": "string",
+          "description": "Named zone from spec.requirements.deployment.zones."
+        },
+        "resources": {
+          "type": "object",
+          "description": "Per-instance resource hints (e.g. {gpu: required}).",
+          "additionalProperties": true
+        },
+        "affinity": {
+          "type": "string",
+          "description": "Co-location hint: 'colocate' (with other affine nodes), 'spread', or a target node id."
+        }
+      },
+      "additionalProperties": true
+    },
+
+    "openInputs": {
+      "type": "array",
+      "description": "Inputs that need a source linked to them: a flow that exists outside this file (airchain-spec.md Part 2, Open inputs). Each entry names an input port, a member of an input family or a whole input family that the element's manifest declares, or for a sub-chain instance a boundary input or member. An open input is not also connected in the file (validation rule 14). Which source is linked is never written into the file.",
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9_-]*$"
+      }
+    },
+
+    "nodeLicensePin": {
+      "type": "object",
+      "description": "Per-instance license-secret pin. Optional. When present, the runtime resolves the manifest's spec.license requirement against the referenced airchain-level secret rather than scanning spec.secrets[].usedBy. Useful when one airchain instantiates multiple copies of the same commercial node with different entitlement scopes.",
+      "required": ["secretRef"],
+      "properties": {
+        "secretRef": {
+          "type": "string",
+          "description": "ID of a secret declared in spec.secrets[] (validation rule 10). The value supplied for that secret MUST be an entitlement that the manifest's licensing contract accepts; whoever issued the entitlement defines its format."
+        }
+      },
+      "additionalProperties": true
+    },
+
+    "nodeInstance": {
+      "type": "object",
+      "description": "A single node instance in the graph — a media function with a manifest, an image, ports, config, health, and a license posture.",
+      "required": ["id", "ref"],
+      "properties": {
+        "id": { "$ref": "#/$defs/identifier" },
+        "ref": {
+          "type": "string",
+          "description": "Open ref string. Format: '<publisher>/<name>@<version-specifier>' (the version specifier is required) or 'localhost://<name>' for local dev. No publisher namespace is reserved; every ref uses the generic manifest-driven lifecycle. The ref is NOT validated against a fixed enumeration — validation happens by resolving the manifest from the registry. A ref whose resolved manifest carries metadata.deprecated is rejected in new or edited files by validation rule 12 (airchain-spec.md Part 4), a resolution-time check rather than a schema pattern so that the error can name the replacement.",
+          "pattern": "^(?:localhost://[a-zA-Z0-9_.-]+|[a-z0-9][a-z0-9-]*/[a-z][a-z0-9-]*@[A-Za-z0-9\\^~*.+_-]+)$"
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Per-instance override of the manifest's spec.ui.displayName for this airchain."
+        },
+        "fabric": {
+          "$ref": "#/$defs/fabricPath",
+          "description": "Pin this instance to a single ST2022-7 dataplane path. The runtime materializes this onto its implementation artifact. Absent: runtime falls back to its default behavior."
+        },
+        "redundancy_mode": {
+          "$ref": "#/$defs/redundancyMode",
+          "description": "Schedule this instance on both ST2022-7 dataplane paths simultaneously."
+        },
+        "license": {
+          "$ref": "#/$defs/nodeLicensePin",
+          "description": "Per-instance license-secret pin. Overrides the spec.secrets[].usedBy reverse-index resolution for this specific instance."
+        },
+        "openInputs": { "$ref": "#/$defs/openInputs" },
+        "config": {
+          "type": "object",
+          "description": "Values bound to the node manifest's spec.config parameters. Values MUST satisfy manifest constraints. May reference airchain parameters via ${parameters.<id>}.",
+          "additionalProperties": true
+        },
+        "placement": {
+          "$ref": "#/$defs/placement",
+          "description": "Hints for where the runtime should run this instance."
+        },
+        "layout": { "$ref": "#/$defs/layout" }
+      },
+      "additionalProperties": true,
+      "allOf": [{ "$ref": "#/$defs/fabricExclusivity" }],
+      "$comment": "The manifest is NOT inlined in an airchain file. A runtime resolves the ref and validates the manifest against node-manifest.schema.json."
+    },
+
+    "subchainInstance": {
+      "type": "object",
+      "description": "An instance of a sub-chain. It runs nothing of its own: the runtime expands it into the nodes and connections of the sub-chain, with ids '<id>/<innerId>' (airchain-spec.md Part 9). Closed, so that nothing reaches the expanded graph except the fields defined here and the connections that feed it. placement, fabric and redundancy_mode have the shapes they have on a node instance and apply to every node the instance expands to, at any depth.",
+      "required": ["id", "ref"],
+      "properties": {
+        "id": { "$ref": "#/$defs/identifier" },
+        "ref": { "$ref": "subchain.schema.json#/$defs/subchainRef" },
+        "displayName": {
+          "type": "string",
+          "description": "Human label for editors."
+        },
+        "params": {
+          "type": "object",
+          "description": "Values for the sub-chain's params, keyed by param id. Each MUST match the declared type; a secret-ref param takes the id of a spec.secrets[] entry. May reference airchain parameters via ${parameters.<id>}. A param without a default MUST be set. Values are substituted whole when the chain loads and fixed for the deployment; changing one is a redeploy (airchain-spec.md Part 9 §\"Parameters\")."
+        },
+        "licenses": {
+          "type": "array",
+          "description": "Licence secrets for nodes inside this instance, pinned by product, never by inner id (airchain-spec.md Part 9 §\"Licensing and health\", rule 20). Each entry applies to every node of that product in this instance's expansion, at any depth.",
+          "items": {
+            "type": "object",
+            "required": ["ref", "secretRef"],
+            "properties": {
+              "ref": {
+                "type": "string",
+                "description": "Product: <publisher>/<name>, with no version.",
+                "pattern": "^[a-z0-9][a-z0-9-]*/[a-z][a-z0-9-]*$"
+              },
+              "secretRef": {
+                "type": "string",
+                "description": "ID of a secret declared in spec.secrets[]."
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "openInputs": {
+          "$ref": "#/$defs/openInputs",
+          "description": "Boundary inputs, or members of boundary input families, that need a source linked to them. On expansion, the inner inputs each one feeds are open."
+        },
+        "placement": {
+          "$ref": "#/$defs/placement",
+          "description": "Hints for where the runtime should run every node this instance expands to."
+        },
+        "fabric": {
+          "$ref": "#/$defs/fabricPath",
+          "description": "Pin every node this instance expands to to a single ST2022-7 dataplane path."
+        },
+        "redundancy_mode": {
+          "$ref": "#/$defs/redundancyMode",
+          "description": "Schedule every node this instance expands to on both ST2022-7 dataplane paths simultaneously."
+        },
+        "layout": { "$ref": "#/$defs/layout" }
+      },
+      "patternProperties": {
+        "^x-[a-z0-9]+-[A-Za-z0-9_.-]+$": {}
+      },
+      "additionalProperties": false,
+      "allOf": [{ "$ref": "#/$defs/fabricExclusivity" }]
+    },
+
+    "connection": {
+      "type": "object",
+      "description": "An edge in the graph. from/to are '<id>.<port_id>' strings. No input is the 'to' of more than one connection (validation rule 14). A sub-chain instance appears on 'from' with a boundary output and on 'to' with a boundary input.",
+      "required": ["from", "to"],
+      "properties": {
+        "from": {
+          "$ref": "#/$defs/endpoint",
+          "description": "Source endpoint: '<id>.<output_port_id>'. Both must exist: the port is declared in the node's manifest or the sub-chain's boundary."
+        },
+        "to": {
+          "$ref": "#/$defs/endpoint",
+          "description": "Target endpoint: '<id>.<input_port_id>'. Both must exist: the port is declared in the node's manifest or the sub-chain's boundary."
+        },
+        "mediaType": {
+          "type": "string",
+          "description": "Optional hint naming the flow type of the edge (the values of a port's media.flowType). When omitted, the runtime infers it from the referenced port.",
+          "enum": ["video", "audio", "ancillary", "data", "event"]
+        }
+      },
+      "additionalProperties": true
+    },
+
+    "secret": {
+      "type": "object",
+      "description": "A secret the airchain needs: its name, what uses it and what it is for. It holds no value and nothing about where a value is kept; that, and how the value reaches a node, is the platform's. Open, like the other entries of a chain file: a key this schema does not define is editor or runtime metadata and MUST NOT change what runs.",
+      "required": ["id"],
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Name of the secret, unique within this airchain (validation rule 8). Referenced by spec.nodes[].license.secretRef and spec.subchains[].licenses[].secretRef, given as the value of a secret-ref setting, parameter or param, and listed with what uses it in usedBy."
+        },
+        "usedBy": {
+          "type": "array",
+          "description": "Ids of the node instances and sub-chain instances declared in this file that use this secret. Each names an entry of spec.nodes[] or spec.subchains[], never an expanded id (validation rule 8): a node inside a sub-chain instance takes its licence from the instance's licenses[] and any other secret through a secret-ref param, and usedBy then lists the instance. It tells whoever imports the file what needs the secret. Used by validators to detect unused secrets and to check that a licence secret is named (validation rule 10).",
+          "items": { "$ref": "#/$defs/identifier" }
+        },
+        "description": {
+          "type": "string",
+          "description": "What the secret is for, so that whoever imports the airchain knows what to supply (e.g. 'Licence key for acme/perception-tap, issued by the vendor')."
+        }
+      },
+      "additionalProperties": true
+    }
+  }
+}

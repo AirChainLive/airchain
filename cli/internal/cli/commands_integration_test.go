@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/AirChainLive/airchain/cli/internal/manifestdigest"
 )
 
 // runRootWithEnv is like runRoot but sets the registry URL via the
@@ -152,12 +154,24 @@ metadata:
   version: 1.0.0
   manifestVersion: "0.1"
   publisher: acme
+  ref: acme/test-node
   license: Apache-2.0
 spec:
-  role: utility
+  role: generator
   provisioning:
     type: container
     image: registry.example.com/test:1.0.0
+  outputs:
+    - id: video_out
+      media:
+        type: video/v210
+  integrations:
+    mxl:
+      role: [writer]
+      flowTypes: [video]
+    nmos:
+      endpoint:
+        port: 8080
 `
 
 func TestPull_PinnedVersionToStdout(t *testing.T) {
@@ -188,7 +202,7 @@ func TestPull_UnpinnedUsesResolve(t *testing.T) {
 		switch {
 		case strings.HasPrefix(r.URL.Path, "/api/v1/resolve"):
 			hits["resolve"]++
-			if r.URL.Query().Get("ref") != "acme/test-node" {
+			if r.URL.Query().Get("ref") != "acme/test-node@latest" {
 				t.Errorf("unexpected resolve ref: %s", r.URL.Query().Get("ref"))
 			}
 			_, _ = w.Write([]byte(`{"ref":"acme/test-node@1.0.0","publisher":"acme","name":"test-node","version":"1.0.0"}`))
@@ -209,6 +223,51 @@ func TestPull_UnpinnedUsesResolve(t *testing.T) {
 	}
 	if hits["resolve"] != 1 || hits["manifest"] != 1 {
 		t.Errorf("expected one /resolve and one /manifest hit, got %v", hits)
+	}
+}
+
+// digestStub serves /resolve with the given manifest_digest and the
+// manifest body for the resolved version.
+func digestStub(digest string) *httptest.Server {
+	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasPrefix(r.URL.Path, "/api/v1/resolve"):
+			_, _ = w.Write([]byte(`{"ref":"acme/test-node@1.0.0","publisher":"acme","name":"test-node","version":"1.0.0","manifest_digest":"` + digest + `"}`))
+		case strings.Contains(r.URL.Path, "manifest.yaml"):
+			_, _ = w.Write([]byte(validSPDXManifest))
+		default:
+			w.WriteHeader(404)
+		}
+	}))
+}
+
+func TestPull_VerifiesManifestDigest(t *testing.T) {
+	want, err := manifestdigest.Digest([]byte(validSPDXManifest))
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := digestStub(want)
+	defer srv.Close()
+	stdout, _, err := runRootWithEnv(t, srv, "pull", "acme/test-node", "--insecure")
+	if err != nil {
+		t.Fatalf("pull with matching digest: %v", err)
+	}
+	if !strings.Contains(stdout, "name: test-node") {
+		t.Errorf("expected manifest on stdout, got: %s", stdout)
+	}
+}
+
+func TestPull_ManifestDigestMismatchFails(t *testing.T) {
+	srv := digestStub("sha256:" + strings.Repeat("0", 64))
+	defer srv.Close()
+	out := filepath.Join(t.TempDir(), "m.yaml")
+	_, _, err := runRootWithEnv(t, srv, "pull", "acme/test-node@^1", "-o", out, "--insecure")
+	var ee *ExitError
+	if !errors.As(err, &ee) || !strings.Contains(ee.Error(), "manifest digest mismatch") {
+		t.Fatalf("expected digest mismatch exit, got %v", err)
+	}
+	if _, statErr := os.Stat(out); !os.IsNotExist(statErr) {
+		t.Errorf("output file written despite digest mismatch")
 	}
 }
 
@@ -429,7 +488,7 @@ func TestLogin_RejectsEmptyToken(t *testing.T) {
 // manifest the test can publish.
 func findCatalogManifest(t *testing.T) string {
 	t.Helper()
-	abs, err := filepath.Abs("../../../catalog/mxl-examples/file-record.manifest.airchain.yaml")
+	abs, err := filepath.Abs("../../../catalog/example/file-record.manifest.airchain.yaml")
 	if err != nil {
 		t.Fatalf("abs: %v", err)
 	}
@@ -501,7 +560,7 @@ func TestPublish_HappyPath(t *testing.T) {
 		if r.Method != http.MethodPost {
 			t.Errorf("method = %s", r.Method)
 		}
-		if !strings.Contains(r.URL.Path, "/api/v1/nodes/mxl-examples/file-record/versions") {
+		if !strings.Contains(r.URL.Path, "/api/v1/nodes/example/file-record/versions") {
 			t.Errorf("path = %s", r.URL.Path)
 		}
 		body, _ := io.ReadAll(r.Body)
@@ -509,7 +568,7 @@ func TestPublish_HappyPath(t *testing.T) {
 			t.Errorf("body mismatch")
 		}
 		w.WriteHeader(201)
-		_, _ = w.Write([]byte(`{"ref":"mxl-examples/file-record@0.1.0","publisher":"mxl-examples","name":"file-record","version":"0.1.0","manifest_url":"https://example.com/m.yaml","manifest_sha256":"abc"}`))
+		_, _ = w.Write([]byte(`{"ref":"example/file-record@0.1.0","publisher":"example","name":"file-record","version":"0.1.0","manifest_url":"https://example.com/m.yaml","manifest_digest":"sha256:0123abc","url":"https://example.com/nodes/example/file-record"}`))
 	}))
 	defer srv.Close()
 
@@ -521,11 +580,15 @@ func TestPublish_HappyPath(t *testing.T) {
 	if err != nil {
 		t.Fatalf("publish: %v", err)
 	}
-	if !strings.Contains(stdout, "✓ published mxl-examples/file-record@0.1.0") {
+	if !strings.Contains(stdout, "✓ published example/file-record@0.1.0") {
 		t.Errorf("expected success line, got: %s", stdout)
 	}
-	if !strings.Contains(stdout, "abc") {
-		t.Errorf("expected sha256 in output, got: %s", stdout)
+	if !strings.Contains(stdout, "digest:   sha256:0123abc") {
+		t.Errorf("expected manifest digest in output, got: %s", stdout)
+	}
+	// The response carries the node's page, so the CLI prints it.
+	if !strings.Contains(stdout, "page:     https://example.com/nodes/example/file-record") {
+		t.Errorf("expected the page address in output, got: %s", stdout)
 	}
 }
 
@@ -611,7 +674,7 @@ func TestPublish_FlagOverridesPublisherName(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		gotPath = r.URL.Path
 		w.WriteHeader(201)
-		_, _ = w.Write([]byte(`{"ref":"acme/widget@1.0.0","version":"1.0.0","manifest_url":"x","manifest_sha256":"x"}`))
+		_, _ = w.Write([]byte(`{"ref":"acme/widget@1.0.0","version":"1.0.0","manifest_url":"x","manifest_digest":"sha256:x"}`))
 	}))
 	defer srv.Close()
 
@@ -623,5 +686,32 @@ func TestPublish_FlagOverridesPublisherName(t *testing.T) {
 	}
 	if !strings.Contains(gotPath, "/api/v1/nodes/acme/widget/versions") {
 		t.Errorf("expected override to change the URL, got %q", gotPath)
+	}
+}
+
+// A registry publishes node manifests, sub-chains and airchains. A
+// document of any other kind fails local validation, and nothing is
+// sent.
+func TestPublish_RefusesUnknownKind(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Error("server should not be hit for a document of an unknown kind")
+	}))
+	defer srv.Close()
+
+	path := filepath.Join(t.TempDir(), "x.airchain")
+	doc := "apiVersion: airchain.io/v1\nkind: Chain\nmetadata:\n  name: x\n  manifestVersion: \"0.1\"\n"
+	if err := os.WriteFile(path, []byte(doc), 0o644); err != nil {
+		t.Fatalf("write: %v", err)
+	}
+	_, stderr, err := runRootWithEnv(t, srv, "publish", path, "--dry-run", "--insecure")
+	var ee *ExitError
+	if !errors.As(err, &ee) {
+		t.Fatalf("expected ExitError, got %v", err)
+	}
+	if !strings.Contains(stderr, `unknown kind "Chain"; expected Node, Airchain or Subchain`) {
+		t.Errorf("expected the unknown kind on stderr, got: %s", stderr)
+	}
+	if !strings.Contains(ee.Error(), "failed local validation; refusing to publish") {
+		t.Errorf("unexpected message %q", ee.Error())
 	}
 }

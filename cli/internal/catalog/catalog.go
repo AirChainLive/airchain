@@ -1,5 +1,6 @@
-// Package catalog resolves airchain refs (e.g. "mxl-examples/test-pattern") to
-// local manifest files within a catalog directory tree.
+// Package catalog resolves airchain refs (e.g. "example/test-pattern",
+// "example/quickstart") to local files within a catalog directory tree:
+// node manifests and airchain files.
 //
 // On-disk catalog resolution. Registry-backed refs (search, pull) live in internal/registry.
 // The resolver is intentionally tiny — once the registry HTTP API
@@ -14,8 +15,14 @@ import (
 	"strings"
 )
 
+// suffixes are the file names a ref resolves to, after the name: a node
+// manifest first, then an airchain file. A publisher's names are one
+// namespace, so a name has one of them.
+var suffixes = []string{".manifest.airchain.yaml", ".airchain", ".airchain.yaml"}
+
 // Resolve takes either an absolute/relative file path or a "publisher/
-// node" ref and returns the path of the matching manifest file.
+// name" ref and returns the path of the matching file: a node manifest
+// or an airchain file.
 //
 // catalogDir is the root under which refs are looked up. If empty,
 // resolve falls back to "./catalog" relative to cwd when that path
@@ -36,11 +43,11 @@ func Resolve(target, catalogDir string) (string, error) {
 		return "", fmt.Errorf("file not found: %s", target)
 	}
 
-	// Treat as a ref. Refs look like "publisher/node" or
-	// "publisher/node@version". the on-disk resolver ignores the version suffix —
-	// we always resolve to the manifest file present on disk.
+	// Treat as a ref. Refs look like "publisher/name" or
+	// "publisher/name@version". the on-disk resolver ignores the version suffix —
+	// we always resolve to the file present on disk.
 	if !strings.Contains(target, "/") {
-		return "", fmt.Errorf("not a ref or file path: %q (expected publisher/node)", target)
+		return "", fmt.Errorf("not a ref or file path: %q (expected publisher/name)", target)
 	}
 
 	publisher, node := splitRef(target)
@@ -56,12 +63,16 @@ func Resolve(target, catalogDir string) (string, error) {
 		return "", fmt.Errorf("no catalog directory; pass --catalog-dir or run from the airchain repo root")
 	}
 
-	// Resolve relative to root. Two layouts supported:
-	//   <root>/<publisher>/<node>.manifest.airchain.yaml
-	//   <root>/<node>.manifest.airchain.yaml          (when root already names a publisher)
-	candidates := []string{
-		filepath.Join(root, publisher, node+".manifest.airchain.yaml"),
-		filepath.Join(root, node+".manifest.airchain.yaml"),
+	// Resolve relative to root. Two layouts supported, each for a node
+	// manifest (<name>.manifest.airchain.yaml) and for an airchain file
+	// (<name>.airchain, <name>.airchain.yaml):
+	//   <root>/<publisher>/<name><suffix>
+	//   <root>/<name><suffix>          (when root already names a publisher)
+	var candidates []string
+	for _, dir := range []string{filepath.Join(root, publisher), root} {
+		for _, suffix := range suffixes {
+			candidates = append(candidates, filepath.Join(dir, node+suffix))
+		}
 	}
 	for _, c := range candidates {
 		if _, err := os.Stat(c); err == nil {
@@ -69,8 +80,8 @@ func Resolve(target, catalogDir string) (string, error) {
 		}
 	}
 
-	return "", fmt.Errorf("ref %q not found under catalog dir %s (looked for %s)",
-		target, root, candidates[0])
+	return "", fmt.Errorf("ref %q not found under catalog dir %s (looked for %s and %s)",
+		target, root, candidates[0], candidates[1])
 }
 
 func splitRef(ref string) (publisher, node string) {
@@ -96,9 +107,10 @@ func isFilePath(s string) bool {
 }
 
 // defaultCatalogRoot returns "./catalog" when it exists, else "". Refs
-// resolve under it as <publisher>/<node>.manifest.airchain.yaml, so in
-// the airchain repo mxl-examples/test-pattern resolves against the open
-// reference set. Vendor manifests come from a registry, not this tree.
+// resolve under it as <publisher>/<name>.manifest.airchain.yaml or
+// <publisher>/<name>.airchain, so in the airchain repo
+// example/test-pattern and example/quickstart resolve against the open
+// reference set. Vendor documents come from a registry, not this tree.
 func defaultCatalogRoot() string {
 	if _, err := os.Stat("catalog"); err == nil {
 		return "catalog"

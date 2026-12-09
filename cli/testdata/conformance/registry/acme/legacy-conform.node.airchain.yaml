@@ -1,0 +1,49 @@
+# Conformance registry: acme/legacy-conform, a deprecated copy of
+# acme/frame-conform (rule 12).
+apiVersion: airchain.io/v1
+kind: Node
+metadata:
+  name: legacy-conform
+  version: 1.0.0
+  manifestVersion: "0.1"
+  publisher: acme
+  ref: acme/legacy-conform
+  license: { kind: free }
+  deprecated:
+    since: "2026-09-01"
+    reason: Superseded by frame-conform.
+    replacement: acme/frame-conform
+spec:
+  role: transform
+  provisioning:
+    type: container
+    image: registry.example.com/acme/legacy-conform:1.0.0
+  inputs:
+    - id: video_in
+      required: true
+      media: { type: video/v210 }
+  outputs:
+    - id: video_out
+      media: { type: video/v210 }
+  settingsEndpoint:
+    port: 8080
+  config:
+    - id: width
+      type: integer
+      default: 1920
+      range: [640, 3840]
+      requiresRestart: true
+    - id: crop
+      type: string
+      default: full
+  integrations:
+    mxl:
+      supported: true
+      role: [reader, writer]
+      flowTypes: [video]
+    nmos:
+      endpoint:
+        port: 8080
+  license:
+    entitlement:
+      model: none

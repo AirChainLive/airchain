@@ -1,0 +1,38 @@
+# Conformance registry: acme/reframer, a free transform node with an
+# output family of one to four members (rule 18).
+apiVersion: airchain.io/v1
+kind: Node
+metadata:
+  name: reframer
+  version: 1.0.0
+  manifestVersion: "0.1"
+  publisher: acme
+  ref: acme/reframer
+  license: { kind: free }
+spec:
+  role: transform
+  provisioning:
+    type: container
+    image: registry.example.com/acme/reframer:1.0.0
+  inputs:
+    - id: video_in
+      required: true
+      media: { type: video/v210 }
+  outputs:
+    - id: vcam_out
+      media: { type: video/v210 }
+      cardinality:
+        min: 1
+        max: 4
+        indexPattern: "vcam_out_{index}"
+  integrations:
+    mxl:
+      supported: true
+      role: [reader, writer]
+      flowTypes: [video]
+    nmos:
+      endpoint:
+        port: 8080
+  license:
+    entitlement:
+      model: none
