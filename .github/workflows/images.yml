@@ -1,0 +1,139 @@
+# SPDX-FileCopyrightText: 2026 airchain contributors
+# SPDX-License-Identifier: Apache-2.0
+#
+# Builds the four reference node images of docker/Dockerfile natively on
+# linux/amd64 and linux/arm64, checks each image with docker/check-image.sh,
+# and runs the quickstart until its flow is live and its recording grows.
+# The images stay on the runner: the workflow pushes nothing and logs in
+# nowhere. docker/README.md describes the images and this workflow.
+
+name: images
+
+on:
+  pull_request:
+    paths:
+      - "docker/**"
+      - "examples/quickstart/**"
+      - ".github/workflows/images.yml"
+  push:
+    branches: [main]
+    paths:
+      - "docker/**"
+      - "examples/quickstart/**"
+      - ".github/workflows/images.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  images:
+    name: images (linux/${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    # From an empty cache the C++ stages take well over an hour on 4 vCPUs.
+    timeout-minutes: 240
+    env:
+      PLATFORM: linux/${{ matrix.arch }}
+      BUILDER: airchain-${{ matrix.arch }}
+      # file-loop's build holds every shared stage and the player stage, so
+      # its cache export covers the other three targets.
+      TARGETS: file-loop test-pattern file-playlist file-record
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Free disk space
+        # The nvnmos-cpp stage holds several GB of Conan cache while it
+        # runs. The build uses Docker only, so the preinstalled toolchains go.
+        run: |
+          df -h /
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc \
+            /usr/local/.ghcup /opt/hostedtoolcache /usr/share/swift \
+            /usr/local/share/powershell /usr/local/share/chromium \
+            /usr/lib/jvm /opt/microsoft /opt/google /usr/local/julia*
+          docker image prune --all --force > /dev/null
+          df -h /
+
+      - name: Show the tools
+        run: |
+          docker version
+          docker buildx version
+          docker compose version
+
+      - name: Restore the layer cache
+        id: cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/buildx-cache
+          key: images-${{ matrix.arch }}-${{ hashFiles('docker/Dockerfile', 'docker/notices/**') }}
+          restore-keys: |
+            images-${{ matrix.arch }}-
+
+      - name: Create the builder
+        run: docker buildx create --name "$BUILDER" --driver docker-container --bootstrap
+
+      - name: Build the four images
+        id: build
+        env:
+          CACHE: ${{ runner.temp }}/buildx-cache
+        run: |
+          df -h /
+          for target in $TARGETS; do
+            cache_from=() cache_to=()
+            if [ -f "$CACHE/index.json" ]; then
+              cache_from=(--cache-from "type=local,src=$CACHE")
+            fi
+            if [ "$target" = file-loop ]; then
+              cache_to=(--cache-to "type=local,dest=$CACHE-new,mode=max")
+            fi
+            echo "::group::build $target"
+            start=$SECONDS
+            docker buildx build --builder "$BUILDER" --platform "$PLATFORM" \
+              --build-arg BUILD_JOBS=4 --target "$target" \
+              "${cache_from[@]}" "${cache_to[@]}" \
+              --load --tag "airchain-$target:dev" docker
+            echo "::endgroup::"
+            echo "$target built in $(( (SECONDS - start) / 60 )) min $(( (SECONDS - start) % 60 )) s"
+          done
+          # A local cache directory keeps every blob it was given; a fresh
+          # one keeps it to the blobs of this build.
+          rm -rf "$CACHE"
+          mv "$CACHE-new" "$CACHE"
+          du -sh "$CACHE"
+          docker image ls 'airchain-*'
+          df -h /
+
+      - name: Save the layer cache
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && steps.cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/buildx-cache
+          key: ${{ steps.cache.outputs.cache-primary-key }}
+
+      - name: Check the images
+        run: |
+          status=0
+          for target in $TARGETS; do
+            bash docker/check-image.sh "airchain-$target:dev" "$target" || status=1
+          done
+          exit "$status"
+
+      - name: Run the quickstart
+        run: |
+          # file-record runs as uid 1000 and writes into this bind mount.
+          chmod a+w examples/quickstart/recordings
+          bash examples/quickstart/check-quickstart.sh

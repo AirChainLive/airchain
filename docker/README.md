@@ -28,6 +28,8 @@ IS-05.
 | `settings-wrapper/`  | The entrypoint of every image: settings endpoint and process supervisor.   |
 | `file-player/`       | The player that `file-loop` and `file-playlist` run.                       |
 | `<image>/settings.json` | What the wrapper knows about that node, generated from its manifest.    |
+| `notices/notices.py` | Collects the licence texts during the build and writes the notices index.  |
+| `check-image.sh`     | Checks a built image: licence material, Debian copyright files, programs.  |
 
 ## What runs in an image
 
@@ -180,18 +182,20 @@ last one or two, so the expensive stages build once.
 | Stage           | From                  | What it does                                                                                                      |
 | --------------- | --------------------- | ----------------------------------------------------------------------------------------------------------------- |
 | `base`          | `debian:trixie-slim`  | The GStreamer runtime (`base`, `good`, `bad`, `ugly`, `libav`), `dumb-init`, and the `mxl` user (uid 1000).        |
-| `builder`       | `base`                | vcpkg, libmxl and its tools with the `Linux-Clang-Release` preset, and `gst-mxl-rs` with cargo.                     |
-| `wrapper`       | `golang:1.25.5-trixie`| `settings-wrapper`, one static binary.                                                                              |
-| `nvnmos-cpp`    | `ubuntu:24.04`        | `libnvnmos`, with nmos-cpp and its dependencies from Conan Center linked in, as NvNmos builds it.                  |
-| `nvnmos`        | `builder`             | `nvnmosd` and the GStreamer plugin `gst-nmos-rs`, with cargo.                                                       |
-| `node`          | `base`                | What every image ships: libmxl, `mxl-info`, `libgstmxl.so`, `libnvnmos.so`, `nvnmosd`, `libgstnmos.so`, the wrapper. |
+| `builder`       | `base`                | vcpkg, libmxl and its tools with the `Linux-Clang-Release` preset, and `gst-mxl-rs` with cargo, with their licence material. |
+| `wrapper`       | `golang:1.25.5-trixie`| `settings-wrapper`, one static binary, and the Go distribution's licence.                                           |
+| `nvnmos-cpp`    | `ubuntu:24.04`        | `libnvnmos`, with nmos-cpp and its dependencies from Conan Center linked in, as NvNmos builds it, with their licence material. |
+| `nvnmos`        | `builder`             | `nvnmosd` and the GStreamer plugin `gst-nmos-rs`, with cargo, with their licence material.                          |
+| `notices`       | `builder`             | One licence tree from what the stages collected, with the notices index `THIRD-PARTY-NOTICES.txt`.                 |
+| `node`          | `base`                | What every image ships: libmxl, `mxl-info`, `libgstmxl.so`, `libnvnmos.so`, `nvnmosd`, `libgstnmos.so`, the wrapper, the licence tree. |
 | `player`        | `node`                | Python 3 with the GStreamer bindings, and `file-player`.                                                            |
 | `test-pattern`, `file-record` | `node`  | The node's `settings.json`.                                                                                         |
 | `file-loop`, `file-playlist`  | `player`| The node's `settings.json`.                                                                                         |
 
-Each stage that compiles does it in one `RUN` that also deletes its
-sources, build trees, download caches and cargo target directory, so no
-layer keeps them. `libnvnmos` builds on Ubuntu 24.04, the platform NvNmos
+Each stage that compiles does it in one `RUN` that also collects the
+licence material of what it links in (see [Licences in the images](#licences-in-the-images)),
+then deletes its sources, build trees, download caches and cargo target
+directory, so no layer keeps them. `libnvnmos` builds on Ubuntu 24.04, the platform NvNmos
 is tested on; it links its dependencies in and needs only the C and C++
 runtime libraries, so it runs on the Debian base.
 
@@ -212,6 +216,70 @@ names a vcpkg baseline and minimum versions newer than that baseline, so
 vcpkg is a full clone at a release that holds those versions. Use
 `--build-arg` to try other commits without editing the file. `BUILD_JOBS`
 (default 4) is the number of parallel compile jobs.
+
+## Licences in the images
+
+Every image carries, under `/usr/share/licenses/`, the licence texts of
+the code in its files that this repository did not write, and an index:
+
+| Path                       | What it holds |
+| -------------------------- | ------------- |
+| `THIRD-PARTY-NOTICES.txt`  | The index. For each component: its name, version and licence (an SPDX expression where the component declares one), the shipped files that contain it, where its source comes from, and the directory of its licence texts. Its last section covers each component under the LGPL or the GPL. |
+| `airchain/LICENSE`         | The Apache License 2.0 of this repository's code in the image, `settings-wrapper` and `file-player`: the text of `/usr/share/common-licenses/Apache-2.0`. |
+| `mxl/`, `nvnmos/`          | MXL's and NvNmos's `LICENSE`, and the `LICENSES/` directory their SPDX tags name. |
+| `vcpkg/<port>/`            | Each vcpkg port compiled into `libmxl.so` or `mxl-info`: the port's `copyright` file and the licence files at the top of its source. |
+| `conan/<package>/`         | Each package of NvNmos's Conan graph: the package's `licenses/` directory. |
+| `cargo/<crate>-<version>/` | Each crate compiled into `libgstmxl.so`, `libgstnmos.so` or `nvnmosd`: the licence files at the top of the crate. |
+| `rust/`                    | The Rust standard library, which rustc links into those three files: the toolchain's `licenses/` and `COPYRIGHT-library.html`. |
+| `go/`                      | The Go standard library and runtime in `settings-wrapper`: the Go distribution's `LICENSE` and `PATENTS`. |
+
+`notices/notices.py` collects them inside the `RUN` that builds each
+stage, from that build's own dependency data, before the `RUN` deletes
+it. No version in the index is written by hand.
+
+- vcpkg (stage `builder`): ninja's dependency log (`ninja -t query`,
+  `ninja -t deps`) gives the headers and libraries that `libmxl.so` and
+  `mxl-info` were compiled and linked with, and vcpkg's list of the files
+  each port installed maps them to ports. The versions come from vcpkg's
+  status file, the licences and source locations from each port's
+  `vcpkg.spdx.json`. The ports that vcpkg installs for the build alone
+  are named in the index, without texts.
+- Conan (stage `nvnmos-cpp`): `conan install --format=json` writes the
+  dependency graph, and the linker writes a map of `libnvnmos.so`
+  (`LDFLAGS=-Wl,-Map=<directory>`). The index lists every host package of
+  the graph, with the static libraries that the linker took object files
+  from, the source archive and its SHA-256 from the Conan Center recipe,
+  and the recipe revision that `src/conan.lock` pins.
+- Cargo (stages `builder` and `nvnmos`): `cargo tree --edges
+  normal,no-proc-macro` for the package that builds each file, on the
+  build's platform, and `cargo metadata` for each crate's directory,
+  licence and repository. Build scripts, proc-macros and their
+  dependencies run during the build and are not linked into the files,
+  so the index does not list them.
+- Go (stage `wrapper`): `go version -m` shows that the wrapper links no
+  module outside the standard library. The `RUN` fails when it links
+  one, so that no module's licence goes uncollected.
+
+The `notices` stage merges what the stages collected into one tree and
+writes the index. It fails when a group has no component, or when the
+index names a directory of texts that the tree does not hold.
+
+On linux/arm64, at the pinned commits, the `builder` stage collects 8
+vcpkg ports in `libmxl.so` and `mxl-info` (vcpkg installs 5 more for the
+build alone) and 60 crates in `libgstmxl.so`; NvNmos's crate graph gives
+138 crates in `nvnmosd` or `libgstnmos.so`, 169 crates in all; and
+NvNmos's Conan graph has 25 host packages. Nine of those packages name
+the LGPL or the GPL in their recipes: Avahi (LGPL-2.1-only), GLib,
+libdaemon and libmount (LGPL-2.1-or-later), libselinux, elfutils,
+xz_utils, D-Bus (AFL-2.1 OR GPL-2.0-or-later) and gdbm
+(GPL-3.0-or-later). The link map of `libnvnmos.so` shows which of them
+have object files in it, and the index states it for each one.
+
+Each Debian package in an image keeps its copyright file,
+`/usr/share/doc/<package>/copyright`: the dpkg configuration of the slim
+base leaves out the rest of `/usr/share/doc` and keeps those files. The
+index points to them, and `dpkg-query -W` lists the packages with their
+versions.
 
 ## Building locally
 
@@ -240,6 +308,57 @@ an empty cache, the stages take:
 Docker's disk use peaked at about 20 GB during the `nvnmos-cpp` stage
 (images and build cache together), and the build cache holds about 8 GB
 once the four images are built.
+
+### Checking an image
+
+`check-image.sh` checks one image, with docker alone:
+
+```bash
+docker/check-image.sh airchain-test-pattern:dev test-pattern
+```
+
+It checks the licence tree: every group, every directory of texts that
+the index names, airchain's Apache-2.0 text, the Conan packages nmos-cpp,
+Boost, cpprestsdk, OpenSSL, Avahi, D-Bus and GLib, and the LGPL and GPL
+section. It checks that every Debian package has its copyright file. And
+it checks that the programs start: `gst-inspect-1.0` finds `nmossink`,
+`nmossrc`, `mxlsink` and `mxlsrc`, `nvnmosd --version` and
+`mxl-info --version` run, `file-player --help` runs in `file-loop` and
+`file-playlist`, and the wrapper answers `GET /settings`. It prints one
+line for each check and exits 1 when one fails.
+
+## Continuous integration
+
+[`../.github/workflows/images.yml`](../.github/workflows/images.yml)
+builds the four images on GitHub-hosted runners, natively on linux/amd64
+(`ubuntu-24.04`) and linux/arm64 (`ubuntu-24.04-arm`). Each architecture
+is one job, which builds the four targets in sequence with one
+`docker-container` buildx builder, so the shared stages build once. The
+job then runs `check-image.sh` on each image, and
+[`../examples/quickstart/check-quickstart.sh`](../examples/quickstart/check-quickstart.sh),
+which fails unless the flows go live and the recording grows and plays.
+
+- It runs for pull requests and pushes to `main` that change `docker/`,
+  `examples/quickstart/` or the workflow, and by hand
+  (`workflow_dispatch`). A newer run for the same pull request or branch
+  cancels the one in progress.
+- It reads the repository and nothing else: `permissions: contents:
+  read`, no secrets, no registry login, no push. The images stay on the
+  runner.
+- It uses `actions/checkout` and `actions/cache`, pinned to commit SHAs,
+  and the Docker, buildx and Compose CLIs of the runner image.
+- The build cache of each architecture is a local buildx cache, kept in
+  the GitHub Actions cache under a key of the architecture and the hash
+  of `Dockerfile` and `notices/`. The `file-loop` build exports it, since
+  that build holds every stage that the other targets share and the
+  player stage. A run whose key has a cache rebuilds none of the C++ and
+  Rust stages.
+  A run with a changed `Dockerfile` starts from the latest cache of its
+  architecture.
+- Before the build it deletes the runner's preinstalled toolchains
+  (Android, .NET, Haskell, Swift, Java and the tool cache), which the
+  build does not use, and it prints `df -h` before and after the build.
+- Each job has a timeout of 240 minutes.
 
 ## Multi-arch (linux/amd64 + linux/arm64)
 
@@ -320,14 +439,19 @@ curl -s http://127.0.0.1:3212/x-nmos/connection/v1.2/single/senders/<sender id>/
 
 - The images are built and run on linux/arm64. The linux/amd64 build is
   untested.
+- MXL's build compiles libmxl and its tools for x86-64-v3 on linux/amd64
+  and for Armv8.5-A on linux/arm64. The images need a processor of at
+  least that level.
 - Deactivating the two Senders of `test-pattern` ended its pipeline once in
   the trial runs, with a flow error from `audiotestsrc` while `nmossink`
   put its placeholder back. Six further runs did not repeat it. The wrapper
   exits with the pipeline's status, so a runtime that restarts a failed
   container brings the node back, inactive.
-- `libnvnmos.so` links Avahi, D-Bus and GLib in statically. The images
-  carry the licence files of MXL and NvNmos, and not those of the linked
-  libraries.
+- The notices index covers the code that vcpkg, Conan, Cargo and Go link
+  into the image's files, and points to the copyright files of the Debian
+  packages. The support code that the C and C++ compilers link into the
+  files they build (`libgcc.a` and the `crt` objects, under
+  GPL-3.0-or-later WITH GCC-exception-3.1) is not in it.
 
 ## Image size
 

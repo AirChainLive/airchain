@@ -94,6 +94,26 @@ mpv ./recordings/output.mp4
 You should see SMPTE colour bars and hear a 1 kHz tone at -18 dBFS on both
 channels.
 
+## Check it in one command
+
+With the two images built, `check-quickstart.sh` runs the same graph and
+checks it end to end: it starts the two nodes, runs the platform and
+checks that it reports "the nodes are live", checks that
+`recordings/output.mp4` grows, stops the stack, and plays the finished
+file's video and audio streams with `gst-launch-1.0`. Then
+it removes the recording, the containers and the Domain volume. It builds
+nothing, and it stops when `recordings/output.mp4` exists.
+
+```bash
+./check-quickstart.sh                  # watches the recording for 10 s
+RUN_SECONDS=30 ./check-quickstart.sh
+```
+
+The continuous integration of the images runs it on linux/amd64 and
+linux/arm64 ([`../../docker/README.md`](../../docker/README.md)). On a
+Linux host, the containers write the recording as uid 1000, so
+`recordings/` must be writable for that uid.
+
 ## Look at the nodes
 
 While the stack is up, from a second terminal. The settings in force:
@@ -192,6 +212,7 @@ of 100 gets this answer:
 |---|---|
 | `docker-compose.yaml` | The two nodes, `test-pattern` and `file-record`, the shared MXL Domain volume, and the one-shot `platform` service. |
 | `go-live.py` | The platform: writes the Domain's `domain_def.json`, pushes the settings, matches Senders and Receivers to ports by their group hints, and activates them over IS-05. Python standard library only. |
+| `check-quickstart.sh` | Runs the graph with the built images and checks that the flows go live and the recording grows and plays. |
 | `settings/test-pattern.json` | The settings sent to `test-pattern`: 1080p59.94 SMPTE bars. |
 | `settings/file-record.json` | The settings sent to `file-record`: MP4 at 4000 kbit/s, from 1080p59.94 video. |
 | `recordings/` | Bind-mount target for `file-record`'s output. Gitignored. |
