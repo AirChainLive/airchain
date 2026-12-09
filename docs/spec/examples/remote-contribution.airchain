@@ -1,0 +1,174 @@
+# Example: remote contribution feed (Airchain File 0.1).
+#
+# Demonstrates the second source kind and the surfaces around it:
+#   - spec.sources[] with kind: external-source — a reference to an ingest
+#     definition the runtime manages (SRT listener, in this case). The
+#     definition's URI, mode, latency and passphrase live in the runtime,
+#     not in this file: it is started and stopped independently of any
+#     graph and can feed several graphs at once.
+#   - The binding is resolved by NAME, not by a runtime-native id, so the
+#     same file lands on a rehearsal cluster and a show cluster.
+#   - spec.sources[] with kind: participant — a remote
+#     host the runtime admits and materializes as infrastructure it owns.
+#     Exactly an external
+#     source's shape: a stable name, an optional runtime id hint, video_out
+#     and audio_out. The return feed the host sees is written by the
+#     runtime, not authored here.
+#   - A commercial third-party node with a per-instance license pin
+#     (spec.nodes[].license.secretRef → spec.secrets[]).
+#   - A graph with no sink binding: its output leaves as SRT through a
+#     media function, so there is no external device to bind.
+#
+# Compare studio-2110-program.airchain, which binds discovered NMOS
+# senders and receivers on an ST 2110 fabric.
+#
+# Refs are illustrative: example/* stands for whatever publisher supplies
+# the function, and example-vendor/compositor is a fictional vendor node.
+
+apiVersion: airchain.io/v1
+kind: Airchain
+
+metadata:
+  name: remote-contribution
+  version: 1.0.0
+  author: example-operations
+  description: |
+    Remote guest arriving over SRT with a remote host as a participant,
+    composited with the host as a PIP, mixed, watermarked,
+    loudness-checked, and re-emitted to the distribution platform over
+    SRT.
+  tags: [example, contribution, srt, participant, remote]
+  manifestVersion: "0.1"
+  created: 2026-08-17T09:00:00Z
+  modified: 2026-10-02T09:00:00Z
+
+spec:
+  parameters:
+    - id: guest_source_name
+      type: string
+      default: studio-a-guest-srt
+      description: >
+        Name of the external source definition in the runtime's catalog,
+        within the deployment scope this file is applied to.
+    - id: host_participant_name
+      type: string
+      default: studio-a-host
+      description: >
+        Stable name of the remote host's participant in the runtime. Like
+        an external source, it is resolved by name, not by id.
+    - id: watermark_opacity
+      type: number
+      default: 0.35
+      description: Watermark opacity, 0.0-1.0.
+
+  requirements:
+    minRuntimeVersion: "1.4.0"
+    totalLatencyBudgetMs: 1200
+    deployment:
+      type: hybrid
+      zones: [facility-main]
+
+  sources:
+    - id: guest
+      kind: external-source
+      displayName: Remote Guest (SRT)
+      externalSource:
+        # `name` is the portable key and always wins. `protocol` is
+        # advisory — editors display it and validators may warn on a
+        # mismatch, but it selects no behavior.
+        name: ${parameters.guest_source_name}
+        protocol: srt
+      layout: { x: 60, y: 220 }
+
+    - id: host
+      kind: participant
+      displayName: Remote Host (participant)
+      # Same shape as an external source: `name` is the portable key and
+      # always wins; `id` would be a runtime hint only. No ref, no config,
+      # no licence: the runtime materializes the participant's own chain.
+      participant:
+        name: ${parameters.host_participant_name}
+      layout: { x: 60, y: 460 }
+
+  nodes:
+    - id: pgm
+      ref: example-vendor/compositor@1.0.0
+      displayName: Guest + Host PIP
+      config:
+        output_width: 1920
+        output_height: 1080
+      placement:
+        zone: facility-main
+        resources: { gpu: required }
+      layout: { x: 260, y: 180 }
+
+    - id: mix
+      ref: example/audio-processor@1.0.0
+      displayName: Guest + Host Mix
+      config:
+        output_channels: 2
+      layout: { x: 260, y: 420 }
+
+    - id: watermark
+      ref: community/watermark@1.2.0
+      displayName: Station Watermark
+      # Per-instance entitlement pin. Without it the runtime falls back to
+      # scanning spec.secrets[].usedBy, which is ambiguous when one
+      # airchain runs several copies of the same commercial node.
+      license: { secretRef: watermark_license }
+      config:
+        image_url: https://assets.example.com/bug.png
+        position: bottom-right
+        opacity: ${parameters.watermark_opacity}
+      placement:
+        zone: facility-main
+        resources: { gpu: required }
+      layout: { x: 520, y: 180 }
+
+    - id: loudness
+      ref: example/r128-meter@1.0.0
+      displayName: R128 Loudness
+      config:
+        standard: ebu-r128
+        target_lufs: -23
+      layout: { x: 520, y: 420 }
+
+    - id: platform_out
+      ref: example/egress-gateway@1.0.0
+      displayName: Platform Distribution (SRT)
+      config:
+        destinationType: srt
+        destinationUri: "srt://platform.example.com:9100"
+        srtMode: caller
+        srtLatency: 400
+        srtStreamId: "#!::r=contribution-a,m=publish"
+        encoderProfile:
+          videoBitrateKbps: 8000
+          rateControl: cbr
+          keyframeIntervalSec: 2
+      layout: { x: 820, y: 300 }
+
+  connections:
+    # A kind: external-source binding always exposes video_out and
+    # audio_out — a runtime-managed ingest carries audio when the incoming
+    # stream does. A kind: participant binding exposes the same two ports.
+    - { from: guest.video_out, to: pgm.video_in }
+    - { from: host.video_out, to: pgm.pip_video_in }
+    - { from: guest.audio_out, to: mix.audio_in_0 }
+    - { from: host.audio_out, to: mix.audio_in_1 }
+
+    - { from: pgm.video_out, to: watermark.video_in }
+    - { from: mix.audio_out, to: loudness.audio_in }
+
+    - { from: watermark.video_out, to: platform_out.video_in }
+    - { from: loudness.audio_out, to: platform_out.audio_in }
+
+  secrets:
+    - id: watermark_license
+      ref: vault://secrets/airchain/community/watermark/license
+      usedBy: [watermark]
+
+  editor:
+    viewport: { x: 0, y: 0, zoom: 1.0 }
+    grid: { snap: true, size: 20 }
+    theme: dark

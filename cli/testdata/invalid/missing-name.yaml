@@ -1,0 +1,11 @@
+# Intentionally invalid — metadata.name is missing.
+apiVersion: airchain.io/v1
+kind: Node
+metadata:
+  version: 1.0.0
+  publisher: acme
+spec:
+  role: source
+  provisioning:
+    type: container
+    image: registry.example.com/foo:latest

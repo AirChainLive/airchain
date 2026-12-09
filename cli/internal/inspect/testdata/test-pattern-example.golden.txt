@@ -1,0 +1,32 @@
+Test Pattern
+  ref:        mxl-examples/test-pattern@0.2.0
+  source:     <SOURCE>
+  role:       source
+  publisher:  mxl-examples
+  apiVersion: airchain.io/v1
+  manifest:   v0.1
+  provision:  container — ghcr.io/airchainlive/test-pattern:0.2.0
+  entitlement: none
+  License: Free — Apache-2.0. Wraps the upstream dmf-mxl GStreamer test source.
+           terms https://github.com/AirChainLive/airchain/blob/main/LICENSE
+  Image:   mxl-examples/test-pattern:0.2.0
+
+SMPTE colour bars and a 1 kHz tone written to MXL (wraps mxl-gst-testsrc).
+
+Inputs: 0
+Outputs: 2
+  - Video (MXL) (video_out) — video/v210
+  - Audio (MXL) (audio_out) — audio/float32
+Config params: 6
+  - Pattern (pattern) [enum]
+  - Width (width) [integer]
+  - Height (height) [integer]
+  - Frame rate (frame_rate) [object]
+  - Audio channels (channels) [integer]
+  - Tone frequency (tone_hz) [integer]
+
+Integrations: mxl, nmos
+
+Health: 1 probe(s), 1 metric(s), 1 event(s)
+
+Tags: source, test, quickstart

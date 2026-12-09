@@ -1,0 +1,10 @@
+# Intentionally invalid — apiVersion must be airchain.io/v1.
+apiVersion: airchain.io/v2
+kind: Node
+metadata:
+  name: bogus
+  version: 1.0.0
+spec:
+  role: source
+  provisioning:
+    type: container

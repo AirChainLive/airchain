@@ -1,0 +1,184 @@
+# Example: ST 2110 studio program chain (Airchain File 0.1).
+#
+# Demonstrates the binding model end to end:
+#   - spec.sources[] with kind: nmos-sender — two discovered cameras on the
+#     fabric, bound by IS-04 sender id rather than instantiated as ingress
+#     nodes.
+#   - spec.sinks[] with kind: nmos-receiver — the gallery monitor wall,
+#     bound by receiver id. The runtime provisions the ST 2110 transmit
+#     bridge behind it; nothing in this file names a multicast group.
+#   - spec.sinks[] with kind: aes67-output — the
+#     program audio as an announce-only AES67 stream. No receiverId or
+#     deviceId: there is no IS-05 receiver to stage. The runtime transmits
+#     and SAP-announces the stream.
+#   - Bindings appear in spec.connections exactly like node ports: sources
+#     on the `from` side, sinks on the `to` side.
+#   - redundancy_mode on a binding selects the ST 2022-7 path(s) the
+#     runtime receives and transmits on.
+#   - A distribution egress is still a NODE (example/egress-gateway): it
+#     encodes and packages, so it is a media function, not a bridge.
+#
+# Refs are illustrative. example/* stands for whatever publisher supplies
+# the function; example-vendor/compositor is a fictional vendor node,
+# standing in for a commercial GPU compositor a real graph would take from
+# its vendor's registry entry. No ref here is deprecated — compare
+# docs/spec/airchain-spec.md Part 4 "Deprecated refs".
+
+apiVersion: airchain.io/v1
+kind: Airchain
+
+metadata:
+  name: studio-a-program
+  version: 1.0.0
+  author: example-operations
+  description: |
+    Two-camera studio program: cam 1 as the background, cam 2 as a PIP,
+    loudness-checked program audio, an ST 2110 feed to the gallery monitor
+    wall, an AES67 program audio output, and an SRT feed to web
+    distribution.
+  tags: [example, studio, st2110, aes67, 2-cam]
+  manifestVersion: "0.1"
+  created: 2026-08-17T09:00:00Z
+  modified: 2026-10-02T09:00:00Z
+
+spec:
+  parameters:
+    - id: web_destination
+      type: string
+      default: "srt://distribution.example.com:9000"
+      description: SRT endpoint for the web distribution feed.
+    - id: web_bitrate_kbps
+      type: integer
+      default: 6000
+      unit: kbps
+
+  requirements:
+    minRuntimeVersion: "1.4.0"
+    totalLatencyBudgetMs: 250
+    deployment:
+      type: on-prem
+      zones: [facility-main]
+
+  # --- External signals entering the graph -------------------------------
+  sources:
+    - id: cam1
+      kind: nmos-sender
+      displayName: Camera 1
+      # Dual-attach on both ST 2022-7 paths. The camera is the shot that
+      # cannot drop; the PIP below is single-path on purpose.
+      redundancy_mode: st2022-7
+      sender:
+        senderId: 6b9f1d2e-2b0e-4d5f-9a1c-0d3e8f7a1b22
+        audioSenderId: 0f3a7c81-45de-4a1b-b2c9-7e6d5c4b3a21
+        deviceId: 2e5c9a10-77bb-4c33-9de1-441f8a0c6b90
+        label: "Studio A / Cam 1"
+      layout: { x: 60, y: 140 }
+
+    - id: cam2
+      kind: nmos-sender
+      displayName: Camera 2 (PIP)
+      fabric: red
+      sender:
+        senderId: 8d2b4f60-91ac-4e7d-8f11-63b0a2c5e004
+        deviceId: 2e5c9a10-77bb-4c33-9de1-441f8a0c6b90
+        label: "Studio A / Cam 2"
+      layout: { x: 60, y: 380 }
+
+  # --- External destinations leaving the graph ---------------------------
+  sinks:
+    - id: monitor_wall
+      kind: nmos-receiver
+      displayName: Gallery Monitor Wall
+      redundancy_mode: st2022-7
+      receiver:
+        # The device's IS-04 receiver AND device ids are both required: a
+        # controller resolves the connection API from the device.
+        receiverId: c41d7e93-5f2a-4b18-9c60-2d7e8a1f4b55
+        deviceId: 9a7f2c04-13be-4d6a-b8e5-70c1d2f3a4b6
+        label: "Gallery / Wall 1"
+      layout: { x: 1180, y: 140 }
+
+    - id: pgm_aes67
+      kind: aes67-output
+      displayName: Program Audio (AES67)
+      # Announce-only: no receiverId / deviceId, because there is no IS-05
+      # receiver on the far side. Any AES67 device on the fabric subscribes
+      # to the SAP announcement. channels is the only required field; the
+      # others are shown at their defaults.
+      aes67:
+        channels: 2
+        sampleRate: 48000
+        bitDepth: 24
+        packetTimeUs: 1000
+        announce: true
+        label: "Studio A / PGM"
+      layout: { x: 1180, y: 560 }
+
+  # --- Media functions ---------------------------------------------------
+  nodes:
+    - id: pgm
+      ref: example-vendor/compositor@1.0.0
+      displayName: Program Composite
+      config:
+        output_width: 1920
+        output_height: 1080
+      placement:
+        zone: facility-main
+        resources: { gpu: required }
+      layout: { x: 520, y: 240 }
+
+    - id: pgm_audio
+      ref: example/audio-processor@1.0.0
+      displayName: Program Audio
+      config:
+        output_channels: 2
+      layout: { x: 520, y: 460 }
+
+    - id: loudness
+      ref: example/r128-meter@1.0.0
+      displayName: R128 Loudness
+      config:
+        standard: ebu-r128
+        target_lufs: -23
+      layout: { x: 820, y: 460 }
+
+    - id: web_out
+      ref: example/egress-gateway@1.0.0
+      displayName: Web Distribution (SRT)
+      config:
+        destinationType: srt
+        destinationUri: ${parameters.web_destination}
+        srtMode: caller
+        srtLatency: 200
+        encoderProfile:
+          videoBitrateKbps: ${parameters.web_bitrate_kbps}
+          rateControl: cbr
+          audioBitrateKbps: 128
+      layout: { x: 1180, y: 400 }
+
+  connections:
+    # Source bindings feed node inputs like any other producer.
+    - { from: cam1.video_out, to: pgm.video_in }
+    - { from: cam2.video_out, to: pgm.pip_video_in }
+    - { from: cam1.audio_out, to: pgm_audio.audio_in_0 }
+
+    - { from: pgm_audio.audio_out, to: loudness.audio_in }
+
+    # The ST 2110 program feed. The runtime allocates the multicast group,
+    # materializes the transmit bridge, and IS-05-stages it onto the
+    # receiver — none of which appears in this file.
+    - { from: pgm.video_out, to: monitor_wall.video_in }
+
+    # The AES67 program audio. audio_in is the AES67 output's only port;
+    # the runtime owns the RTP stream and its announcement.
+    - { from: pgm_audio.audio_out, to: pgm_aes67.audio_in }
+
+    # The web feed is an ordinary node: it encodes, so it is a media
+    # function rather than a transport bridge.
+    - { from: pgm.video_out, to: web_out.video_in }
+    - { from: loudness.audio_out, to: web_out.audio_in }
+
+  editor:
+    viewport: { x: 0, y: 0, zoom: 0.9 }
+    grid: { snap: true, size: 20 }
+    theme: dark

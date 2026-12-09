@@ -1,0 +1,30 @@
+Hello Broadcast (Tutorial)
+  ref:        mxl-examples/hello-broadcast@0.1.0
+  source:     <SOURCE>
+  role:       utility
+  publisher:  mxl-examples
+  apiVersion: airchain.io/v1
+  manifest:   v0.1
+  provision:  container — ghcr.io/airchainlive/hello-broadcast:0.1.0
+  entitlement: none
+  License: Free — Tutorial example. Free to fork, modify, and republish under your own publisher. Provided as-is, with no warranty as to fitness for any broadcast workflow.
+
+           terms https://github.com/AirChainLive/airchain/blob/main/LICENSE
+  Image:   mxl-examples/hello-broadcast:0.1.0
+
+A minimal tutorial node demonstrating the airchain manifest format. Emits a
+single static "hello, broadcast" log line every second so authors can see a
+working node in a runtime without wiring up a real broadcast pipeline. Use
+this as a template for your first real node manifest.
+
+Inputs: 0
+Outputs: 0
+Config params: 2
+  - heartbeat_interval_sec (heartbeat_interval_sec) [integer]
+  - heartbeat_message (heartbeat_message) [string]
+
+Integrations: mxl, nmos
+
+Health: 1 probe(s), 1 metric(s), 2 event(s)
+
+Tags: tutorial, example, getting-started, free

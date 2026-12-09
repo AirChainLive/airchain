@@ -1,0 +1,13 @@
+# Intentionally invalid — spec.license.tier must be tier0/tier1/tier2.
+apiVersion: airchain.io/v1
+kind: Node
+metadata:
+  name: bogus
+  version: 1.0.0
+  publisher: acme
+spec:
+  role: source
+  provisioning:
+    type: container
+  license:
+    tier: tier99

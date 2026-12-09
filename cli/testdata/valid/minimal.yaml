@@ -1,0 +1,14 @@
+# Minimal valid manifest — used as a sanity baseline so the validator's
+# pass-path is exercised without depending on the seed catalog.
+apiVersion: airchain.io/v1
+kind: Node
+metadata:
+  name: minimal-node
+  version: 0.1.0
+  manifestVersion: "0.1"
+  publisher: acme
+spec:
+  role: utility
+  provisioning:
+    type: container
+    image: registry.example.com/minimal:0.1.0

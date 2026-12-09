@@ -1,0 +1,11 @@
+# Intentionally invalid — YAML parse error (unterminated mapping).
+apiVersion: airchain.io/v1
+kind: Node
+metadata:
+  name: bogus
+  version: 1.0.0
+spec:
+  role: source
+  provisioning:
+    type: container
+   image: registry.example.com/foo:latest

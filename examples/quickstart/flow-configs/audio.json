@@ -1,0 +1,23 @@
+{
+  "description": "airchain quickstart — synthetic 1 kHz tone audio flow",
+  "id": "b3bb5be7-9fe9-4324-a5bb-4c70e1084449",
+  "tags": {
+    "urn:x-nmos:tag:grouphint/v1.0": [
+      "airchain-quickstart:Audio"
+    ]
+  },
+  "format": "urn:x-nmos:format:audio",
+  "label": "Quickstart 1 kHz Tone",
+  "parents": [],
+  "media_type": "audio/float32",
+  "grain_rate": {
+    "numerator": 48000,
+    "denominator": 1
+  },
+  "sample_rate": {
+    "numerator": 48000,
+    "denominator": 1
+  },
+  "bit_depth": 32,
+  "channels": 2
+}

@@ -1,0 +1,10 @@
+# Intentionally invalid — kind must be Node.
+apiVersion: airchain.io/v1
+kind: NotANode
+metadata:
+  name: bogus
+  version: 1.0.0
+spec:
+  role: source
+  provisioning:
+    type: container

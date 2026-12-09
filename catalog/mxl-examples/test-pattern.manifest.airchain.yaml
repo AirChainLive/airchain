@@ -1,0 +1,209 @@
+# MXL Examples — Test Pattern (MXL test signal generator)
+#
+# Wraps `mxl-gst-testsrc` from dmf-mxl/mxl (tools/mxl-gst/testsrc.cpp)
+# in a self-contained container. Pushes a synthetic video + audio test
+# signal onto an MXL domain via the gst-mxl-rs `mxlsink` plugin. The
+# only "source" node in the reference set that requires zero external
+# inputs — perfect first-step in the airchain.live quickstart demo
+# ("docker compose up; airchain preview <flow-id>").
+#
+# Image is multi-arch (linux/amd64, linux/arm64), built from
+# docker/test-pattern/Dockerfile in this repo. The Dockerfile compiles
+# libmxl + gst-mxl-rs + mxl-gst-testsrc inside the image so consumers
+# never need an MXL toolchain installed locally.
+#
+# mxl-gst-testsrc emits v210 (10-bit YUV 4:2:2) by default, the MXL
+# canonical pixel format; the v0.1 manifest also listed UYVY.
+#
+# Draft 0.1 shape: flow ids and the Domain path are not
+# configuration parameters. The runtime hands the node its Domain through
+# MXL_DOMAIN (spec.integrations.mxl.domain) and the flows it reads or writes;
+# the quickstart compose file does this by hand (examples/quickstart/).
+# No liveness probe is declared: the node is live while its process runs
+# (node-manifest section 8.5).
+
+apiVersion: airchain.io/v1
+kind: Node
+metadata:
+  ref: mxl-examples/test-pattern
+  name: test-pattern
+  version: 0.1.0
+  manifestVersion: '0.1'
+  publisher: mxl-examples
+  license:
+    kind: free
+    summary: >
+      Apache-2.0. Wraps unmodified mxl-gst-testsrc from the dmf-mxl/mxl project.
+      No runtime entitlement; no commercial restrictions.
+    terms_url: https://github.com/AirChainLive/airchain/blob/main/LICENSE
+  image:
+    ref: mxl-examples/test-pattern:0.1.0
+  homepage: https://github.com/AirChainLive/airchain/tree/main/docker/test-pattern
+  description: >
+    Generates synthetic SMPTE color bars + 1 kHz audio tone and writes them to an
+    MXL flow. Useful for demos, end-to-end validation, and bring-up tests when you
+    need a deterministic input. Multi-arch Docker image; no external dependencies.
+  tags:
+    - source
+    - test
+    - demo
+    - quickstart
+    - smpte-bars
+    - tone
+    - mxl
+    - gstreamer
+spec:
+  role: source
+  provisioning:
+    type: container
+    image: ghcr.io/airchainlive/test-pattern:0.1.0
+    platforms:
+      - linux/amd64
+      - linux/arm64
+  inputs: []
+  outputs:
+    - id: video_out
+      displayName: Video (MXL)
+      media:
+        type: video/v210
+        constraints:
+          width: [1280, 1920]
+          height: [720, 1080]
+          frameRates: [29.97, 59.94, 25, 50]
+    - id: audio_out
+      displayName: Audio (MXL)
+      required: false
+      media:
+        type: audio/float32
+        constraints:
+          sampleRates: [48000]
+          channels: [2]
+  config:
+    - id: width
+      displayName: Width
+      type: integer
+      default: 1920
+      range: [320, 3840]
+      unit: px
+    - id: height
+      displayName: Height
+      type: integer
+      default: 1080
+      range: [240, 2160]
+      unit: px
+    - id: frame_rate
+      displayName: Frame Rate
+      description: >
+        Output frame rate in fps. 29.97 = NTSC; 25 = PAL.
+      type: enum
+      values: [29.97, 59.94, 25, 50, 24]
+      default: 29.97
+    - id: pattern
+      displayName: Video Test Pattern
+      description: >
+        GStreamer videotestsrc pattern enum value. 0 = SMPTE color bars; 1 = snow;
+        18 = ball; see videotestsrc docs for the full list.
+      type: integer
+      default: 0
+      range: [0, 24]
+    - id: audio_wave
+      displayName: Audio Waveform
+      description: >
+        GStreamer audiotestsrc wave enum. 0 = sine; 1 = square; 2 = saw.
+      type: integer
+      default: 0
+      range: [0, 6]
+    - id: audio_freq
+      displayName: Audio Frequency
+      type: number
+      default: 1000.0
+      unit: Hz
+  resources:
+    requests:
+      cpu: 500m
+      memory: 256Mi
+  performance:
+    latency:
+      typicalMs: 33
+      maxMs: 100
+    throughput:
+      realtime: true
+      uncompressedHd: true
+  health:
+    metrics:
+      - id: frames_written
+        type: counter
+        description: Number of video grains written to the MXL flow.
+      - id: samples_written
+        type: counter
+        description: Number of audio sample frames written to MXL.
+  integrations:
+    mxl:
+      version: '>=1.1.0 <2.0.0'
+      role:
+        - writer
+      flowTypes:
+        - video
+        - audio
+      domain:
+        env: MXL_DOMAIN
+    nmos:
+      supported: false
+  lifecycle:
+    startup:
+      typicalSeconds: 1
+      maxSeconds: 5
+      readinessSignal: first frame written
+    shutdown:
+      graceful: true
+      typicalSeconds: 1
+      signal: SIGTERM
+  license:
+    entitlement:
+      model: none
+    display:
+      name: Apache License 2.0
+      url: https://www.apache.org/licenses/LICENSE-2.0
+  ui:
+    displayName: Test Pattern (SMPTE bars + 1 kHz tone)
+    shortDescription: Synthetic test signal generator → MXL. The quickstart source
+      node.
+    longDescription: |
+      Generates SMPTE color bars and a 1 kHz tone, pushes them to an
+      MXL flow. Use it as the source end of any pipeline when you
+      need a deterministic input — demos, bring-up, end-to-end
+      validation.
+
+      Multi-arch (amd64 + arm64) container; no external dependencies.
+      Built on `mxl-gst-testsrc` from the [dmf-mxl/mxl] project.
+
+      [dmf-mxl/mxl]: https://github.com/dmf-mxl/mxl
+    icon: builtin:test-card
+    categories:
+      - source
+      - test
+      - demo
+    tags:
+      - smpte-bars
+      - tone
+      - quickstart
+      - mxl-writer
+    color: '#FFB300'
+    badge: community
+    config:
+      schemaRef: '#/spec/config'
+      layout:
+        groups:
+          - id: video
+            title: Video Format
+            fields:
+              - width
+              - height
+              - frame_rate
+              - pattern
+          - id: audio
+            title: Audio
+            fields:
+              - audio_wave
+              - audio_freq
+            collapsed: true

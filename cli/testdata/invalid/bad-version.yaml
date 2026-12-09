@@ -1,0 +1,11 @@
+# Intentionally invalid — version isn't strict semver.
+apiVersion: airchain.io/v1
+kind: Node
+metadata:
+  name: bogus
+  version: "1.0"
+  publisher: acme
+spec:
+  role: source
+  provisioning:
+    type: container

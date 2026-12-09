@@ -1,0 +1,15 @@
+# Intentionally invalid — spec.outputs[0].id is missing (id is required on a port).
+apiVersion: airchain.io/v1
+kind: Node
+metadata:
+  name: bogus
+  version: 1.0.0
+  publisher: acme
+spec:
+  role: source
+  provisioning:
+    type: container
+  outputs:
+    - displayName: Missing ID Output
+      media:
+        type: video/uncompressed

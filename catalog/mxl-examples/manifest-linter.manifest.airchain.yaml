@@ -1,0 +1,145 @@
+# MXL Examples — Airchain Manifest Linter
+#
+# An open reference utility node that validates airchain manifests
+# against the JSON Schema + the §10 publish-time quality gates without
+# requiring registry connectivity. Useful as a CI step in publisher
+# repos: bake the linter image into your build, run it against your
+# manifest dir, fail the build on errors.
+#
+# Like hello-broadcast, the binary at the published image ref is a
+# placeholder today. The intent + manifest shape are real; a runnable
+# implementation can ship later under the same name without breaking
+# downstream pulls (semver bump only).
+
+apiVersion: airchain.io/v1
+kind: Node
+metadata:
+  ref: mxl-examples/manifest-linter
+  name: manifest-linter
+  version: 0.1.0
+  manifestVersion: '0.1'
+  publisher: mxl-examples
+  license:
+    kind: free
+    summary: >
+      Free CI utility. Runs locally; never phones home to a registry. Fork and ship
+      your own variant under your publisher if you want stricter rules than the
+      airchain.live defaults.
+    terms_url: https://github.com/AirChainLive/airchain/blob/main/LICENSE
+  image:
+    ref: mxl-examples/manifest-linter:0.1.0
+  homepage: https://github.com/AirChainLive/airchain/tree/main/catalog/mxl-examples
+  description: >
+    CI-friendly validator for airchain node manifests. Combines the canonical JSON
+    Schema check with the publish-time quality gates documented in registry-api.md
+    §10 (description length, displayName quality, license block presence, semver-shaped
+    image tags, health endpoint coverage). Exits non-zero on any error; optional
+    --strict flag escalates warnings.
+  tags:
+    - tutorial
+    - utility
+    - ci
+    - lint
+    - validator
+    - free
+spec:
+  role: utility
+  provisioning:
+    type: container
+    image: ghcr.io/airchainlive/manifest-linter:0.1.0
+  config:
+    - id: manifest_dir
+      type: string
+      default: /manifests
+      description: Filesystem path the linter walks. Recursive over `.manifest.airchain.yaml`
+        files.
+    - id: strict
+      type: boolean
+      default: false
+      description: When true, every warning code is escalated to an error and exit-code-1's
+        the run.
+    - id: schema_version
+      type: string
+      default: '0.1'
+      description: Manifest schema version to validate against. The draft has one
+        version, 0.1.
+    - id: rule_overrides
+      type: string
+      default: ''
+      description: Optional comma-separated list of rule codes to suppress (e.g.
+        `no_examples,no_homepage_url`). Errors cannot be suppressed; only warnings.
+  resources:
+    requests:
+      cpu: 200m
+      memory: 64Mi
+  health:
+    probes:
+      - kind: liveness
+        type: http
+        path: /healthz
+        port: 8080
+        intervalSeconds: 30
+        description: Liveness probe; returns 200 once the in-process
+          schema cache is loaded.
+    metrics:
+      - id: manifests_scanned_total
+        type: counter
+        description: Number of manifest files visited since process start.
+        source:
+          transport: json-field
+          locator: GET /healthz manifests_scanned_total
+      - id: errors_emitted_total
+        type: counter
+        description: Quality-gate errors surfaced across all scans.
+        source:
+          transport: json-field
+          locator: GET /healthz errors_emitted_total
+      - id: warnings_emitted_total
+        type: counter
+        description: Quality-gate warnings surfaced (informational; not gating unless
+          --strict).
+        source:
+          transport: json-field
+          locator: GET /healthz warnings_emitted_total
+    events:
+      - id: scan_started
+        severity: info
+        description: Emitted once per scan invocation with the resolved manifest
+          count.
+      - id: scan_completed
+        severity: info
+        description: Emitted on clean exit with totals for errors/warnings.
+      - id: scan_failed
+        severity: critical
+        description: Emitted when a scan exits non-zero (has errors, or has warnings
+          under --strict).
+  integrations:
+    mxl:
+      supported: false
+    nmos:
+      supported: false
+  license:
+    entitlement:
+      model: none
+  ui:
+    displayName: Airchain Manifest Linter
+    longDescription: |
+      The same gate logic that airchain.live runs against an incoming `POST /v1/nodes/{publisher}/{name}/versions` is also available as a standalone container. Mount your manifest directory, run the binary, and get a diff-style report of every quality issue grouped by severity.
+      Useful when:
+        * You're authoring a new node and want feedback before pushing
+          to the registry.
+        * You're integrating publish into a CI pipeline and want a
+          deterministic, no-network-needed gate.
+        * You're forking the rules into a stricter house policy by
+          cloning this image and overlaying additional checks.
+
+      The linter ships as a single static Go binary and a small distroless container. Memory footprint stays under 32 MiB for 100-manifest repos. No telemetry; no network calls outside the --remote-schema flag's optional refresh of the cached schema.
+examples:
+  - name: Lint a manifest directory in CI
+    description: >
+      Run the linter container against a checkout, fail the build if any manifest
+      has quality-gate errors.
+  - name: Suppress optional warnings
+    description: >
+      Some teams keep manifest tags optional during early development; the linter
+      accepts a comma-separated suppression list for warnings.

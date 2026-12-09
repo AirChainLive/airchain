@@ -1,0 +1,110 @@
+# airchain quickstart — runnable in one command.
+#
+#   docker compose up --build
+#
+# Two services share an MXL shared-memory domain:
+#
+#   test-pattern  →  mxl-domain (volume)  →  file-record  →  recordings/
+#
+# test-pattern emits SMPTE bars + a 1 kHz audio tone to the MXL domain
+# as a v210 video flow + a Float32 audio flow. file-record reads both
+# flows back, encodes to H.264 + AAC, and writes /recordings/output.mp4
+# (bind-mounted to ./recordings/ on your host).
+#
+# After ~10 seconds you should see ./recordings/output.mp4 growing on
+# disk. Stop the stack with Ctrl-C — file-record flushes a proper
+# mux trailer on SIGTERM so the file is playable in any media player.
+#
+# For a live look at the flow (instead of writing to disk), install
+# the airchain CLI and run:
+#
+#   airchain preview --domain ./mxl-domain 5fbec3b1-1b0f-417d-9059-8b94a47197ed
+#
+# Tip: --domain points at the host-side bind path; `bind-domain.sh`
+# below mirrors the in-container tmpfs to ./mxl-domain/ on the host
+# so the CLI can find the flows.
+#
+# References:
+#   - airchain.live/docs/getting-started — narrated walkthrough
+#   - github.com/dmf-mxl/mxl — the underlying MXL SDK
+#   - airchain.live/nodes/mxl-examples/test-pattern — node manifest
+#   - airchain.live/nodes/mxl-examples/file-record — node manifest
+
+name: airchain-quickstart
+
+# Predefined flow UUIDs. The two services agree on these — change them
+# together if you fork this compose file.
+x-flow-ids:
+  - &video_flow_id 5fbec3b1-1b0f-417d-9059-8b94a47197ed
+  - &audio_flow_id b3bb5be7-9fe9-4324-a5bb-4c70e1084449
+
+volumes:
+  # MXL shared-memory domain. Tmpfs so it's fast and ephemeral — the
+  # MXL SDK uses memory-mapped files, and a normal Docker volume on a
+  # disk-backed driver would be much slower.
+  mxl-domain:
+    driver: local
+    driver_opts:
+      device: none
+      type: tmpfs
+      o: nosuid,strictatime,uid=1000,gid=1000,mode=0755
+
+services:
+  # ---------------------------------------------------------------
+  # test-pattern — SMPTE bars + 1 kHz tone → MXL.
+  # The container ships `mxl-gst-testsrc` (from dmf-mxl/mxl) as its
+  # ENTRYPOINT. It takes -d <domain> + a flow-config JSON per stream.
+  # ---------------------------------------------------------------
+  test-pattern:
+    build:
+      context: ../../docker/test-pattern
+    container_name: airchain-quickstart-test-pattern
+    volumes:
+      - type: volume
+        source: mxl-domain
+        target: /mxl-domain
+      - type: bind
+        source: ./flow-configs
+        target: /flow-configs
+        read_only: true
+    # Two flow-config JSONs (video + audio) → two -v / -a invocations.
+    # mxl-gst-testsrc emits the SMPTE pattern at 1080p59.94 v210 and a
+    # 1 kHz sine on the audio flow.
+    command:
+      - -d
+      - /mxl-domain
+      - -v
+      - /flow-configs/video.json
+      - -a
+      - /flow-configs/audio.json
+    restart: unless-stopped
+
+  # ---------------------------------------------------------------
+  # file-record — MXL → MP4 on disk.
+  # Reads the two flows above and writes /recordings/output.mp4. The
+  # mux trailer is flushed on SIGTERM so Ctrl-C produces a playable
+  # file.
+  # ---------------------------------------------------------------
+  file-record:
+    build:
+      context: ../../docker/file-record
+    container_name: airchain-quickstart-file-record
+    depends_on:
+      - test-pattern
+    volumes:
+      - type: volume
+        source: mxl-domain
+        target: /mxl-domain
+        read_only: true
+      - type: bind
+        source: ./recordings
+        target: /recordings
+    environment:
+      MXL_DOMAIN: /mxl-domain
+      OUTPUT_FILE: /recordings/output.mp4
+      VIDEO_FLOW_ID: *video_flow_id
+      AUDIO_FLOW_ID: *audio_flow_id
+      VIDEO_BITRATE: "4000"
+      # Uncomment to time-box the recording — useful for CI / smoke tests.
+      # DURATION_SEC: "10"
+    restart: "no"

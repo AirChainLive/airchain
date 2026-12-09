@@ -1,0 +1,26 @@
+{
+  "description": "airchain quickstart — synthetic SMPTE bars video flow",
+  "id": "5fbec3b1-1b0f-417d-9059-8b94a47197ed",
+  "tags": {
+    "urn:x-nmos:tag:grouphint/v1.0": [
+      "airchain-quickstart:Video"
+    ]
+  },
+  "format": "urn:x-nmos:format:video",
+  "label": "Quickstart Test Pattern",
+  "parents": [],
+  "media_type": "video/v210",
+  "grain_rate": {
+    "numerator": 60000,
+    "denominator": 1001
+  },
+  "frame_width": 1920,
+  "frame_height": 1080,
+  "interlace_mode": "progressive",
+  "colorspace": "BT709",
+  "components": [
+    { "name": "Y",  "width": 1920, "height": 1080, "bit_depth": 10 },
+    { "name": "Cb", "width": 960,  "height": 1080, "bit_depth": 10 },
+    { "name": "Cr", "width": 960,  "height": 1080, "bit_depth": 10 }
+  ]
+}

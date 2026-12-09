@@ -1,0 +1,11 @@
+# Intentionally invalid — spec.role must be one of source/transform/sink/analyzer/control/utility.
+apiVersion: airchain.io/v1
+kind: Node
+metadata:
+  name: bogus
+  version: 1.0.0
+  publisher: acme
+spec:
+  role: turboencabulator
+  provisioning:
+    type: container

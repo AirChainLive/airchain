@@ -1,0 +1,10 @@
+# macOS
+.DS_Store
+
+# Editor
+.idea/
+.vscode/
+
+# CLI build artifacts
+cli/bin/
+cli/coverage.out
