@@ -1,0 +1,147 @@
+# Example: a published sub-chain (Airchain Sub-chain 0.1).
+#
+# acme/source-conditioning is the profile a facility applies to every
+# camera before it reaches a switcher:
+#   - conform: scale and frame-rate convert to the house format;
+#   - reframe: cut the conformed picture into N virtual cameras. The
+#     boundary output family vcam has one member per virtual camera, and
+#     the param virtual_cameras sizes it;
+#   - perception: a transform that taps the conformed picture and writes a
+#     scene-feature data flow. The feature type is a vendor type, so the
+#     port declares its flowType and the SDK extension a reader needs.
+#
+# Every one of these is a node the chain file shows once expanded:
+# '<instanceId>/conform', '<instanceId>/reframe', '<instanceId>/perception'.
+# The inner ids stay private to this document: a parent reaches an
+# instance only through its boundary ports.
+#
+# Params reach inner config only as whole values ({ $param: <id> }).
+# Refs are illustrative: acme/* is a fictional vendor.
+
+apiVersion: airchain.io/v1
+kind: Subchain
+
+metadata:
+  name: source-conditioning
+  version: 0.1.0
+  manifestVersion: "0.1"
+  publisher: acme
+  ref: acme/source-conditioning
+  description: >
+    Conforms a camera to the house format, reframes it into a family of
+    virtual cameras, and taps it for scene features that a downstream
+    node can read.
+  tags: [conditioning, reframe, perception, virtual-camera]
+
+spec:
+  params:
+    - id: virtual_cameras
+      displayName: Virtual cameras
+      type: integer
+      default: 2
+      range: [1, 8]
+      description: How many virtual cameras to cut from the source. Sizes the vcam output family.
+    - id: width
+      displayName: Width
+      type: integer
+      default: 1920
+      unit: px
+    - id: height
+      displayName: Height
+      type: integer
+      default: 1080
+      unit: px
+    - id: frame_rate
+      displayName: Frame rate
+      type: object
+      default: { numerator: 50, denominator: 1 }
+    - id: framing
+      displayName: Framing strategy
+      type: enum
+      values: [faces, action, wide]
+      default: faces
+    - id: perception_model
+      displayName: Perception model
+      type: enum
+      values: [scene-v2, scene-v2-lite]
+      default: scene-v2-lite
+
+  inputs:
+    - id: video_in
+      displayName: Camera
+      required: true
+      media:
+        type: video/v210
+
+  outputs:
+    - id: conformed
+      displayName: Conformed full frame
+      media:
+        type: video/v210
+    - id: vcam
+      displayName: Virtual camera
+      media:
+        type: video/v210
+      cardinality:
+        param: virtual_cameras
+        indexPattern: "vcam-{index}"
+    - id: features
+      displayName: Scene features
+      media:
+        type: application/x-acme-scene-features
+        flowType: data
+        requiresSdkExtension: acme-mxl-features/1
+        schema: https://example.com/acme/schemas/scene-features-1.json
+
+  nodes:
+    - id: conform
+      ref: acme/frame-conform@~1.2.0
+      displayName: Conform
+      config:
+        width: { $param: width }
+        height: { $param: height }
+        frame_rate: { $param: frame_rate }
+      layout: { x: 100, y: 100 }
+
+    - id: reframe
+      ref: acme/reframer@~2.0.0
+      displayName: Reframe
+      config:
+        cameras: { $param: virtual_cameras }
+        strategy: { $param: framing }
+      layout: { x: 400, y: 50 }
+
+    - id: perception
+      ref: acme/perception-tap@~0.4.0
+      displayName: Perception
+      config:
+        model: { $param: perception_model }
+        sample_rate_hz: 5
+      layout: { x: 400, y: 250 }
+
+  connections:
+    - { from: $inputs.video_in, to: conform.video_in }
+    - { from: conform.video_out, to: reframe.video_in }
+    - { from: conform.video_out, to: perception.video_in }
+    - { from: conform.video_out, to: $outputs.conformed }
+    # Family to family: reframe's vcam_out family maps member i to vcam-i.
+    - { from: reframe.vcam_out, to: $outputs.vcam }
+    - { from: perception.features_out, to: $outputs.features }
+
+  ui:
+    displayName: Source Conditioning (conform and reframe)
+    shortDescription: Conform, reframe into virtual cameras, and tap for scene features.
+    categories: [video, analysis]
+    config:
+      layout:
+        groups:
+          - id: format
+            title: House format
+            fields: [width, height, frame_rate]
+          - id: framing
+            title: Virtual cameras
+            fields: [virtual_cameras, framing]
+          - id: perception
+            title: Perception
+            fields: [perception_model]
+            collapsed: true

@@ -1,8 +1,8 @@
 Record an MXL Flow to File
-  ref:        mxl-examples/file-record@0.1.0
+  ref:        example/file-record@0.1.0
   source:     <SOURCE>
   role:       sink
-  publisher:  mxl-examples
+  publisher:  example
   apiVersion: airchain.io/v1
   manifest:   v0.1
   provision:  container — ghcr.io/airchainlive/file-record:0.1.0
@@ -10,24 +10,24 @@ Record an MXL Flow to File
   License: Free — Apache-2.0. Encodes via x264 (GPL) and avenc_aac (LGPL). Consult MPEG-LA for H.264 patent licensing on redistribution.
 
            terms https://github.com/AirChainLive/airchain/blob/main/LICENSE
-  Image:   mxl-examples/file-record:0.1.0
+  Image:   example/file-record:0.1.0
 
-MXL video + audio → MP4/MKV on disk. With optional file rotation.
+MXL video + audio → one MP4/MKV file on disk.
 
 Inputs: 2
   - Video (MXL) (video_in) — video/v210 (required)
   - Audio (MXL) (audio_in) — audio/float32
 Outputs: 0
-Config params: 6
+Config params: 8
   - Output File Path (output_file) [string]
   - Container (container_format) [enum]
   - Video Bitrate (video_bitrate_kbps) [integer]
   - x264 Preset (video_preset) [enum]
   - Audio Bitrate (audio_bitrate_kbps) [integer]
-  - File Rotation Interval (rotate_seconds) [integer]
+  - Input Width (width) [enum]
+  - Input Height (height) [enum]
+  - Input Frame Rate (frame_rate) [enum]
 
-Integrations: mxl
-
-Health: 0 probe(s), 4 metric(s), 4 event(s)
+Integrations: mxl, nmos
 
 Tags: sink, file, record, capture, mp4, h264, aac, mxl, gstreamer

@@ -1,0 +1,28 @@
+# YAML-only syntax that must disappear in the canonical form.
+defaults: &defaults
+  retries: 3
+  codecs: [h264, hevc]
+primary: *defaults
+literal: |
+  line one
+    indented
+
+folded: >
+  folded
+  into one line
+
+  new paragraph
+strip: |-
+  no trailing newline
+keep: >+
+  kept
+
+
+nested: [[1, [2, []]], {}, [{a: [null, ~]}]]
+flow-map: {b: 2, a: 1}
+explicit-str: !!str 123
+explicit-float: !!float 7
+nulls:
+  tilde: ~
+  word: Null
+  empty:

@@ -1,6 +1,7 @@
 package catalog_test
 
 import (
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -18,17 +19,17 @@ func catalogRoot(t *testing.T) string {
 }
 
 func TestResolve_RefAgainstCatalogDir(t *testing.T) {
-	got, err := catalog.Resolve("mxl-examples/test-pattern", catalogRoot(t))
+	got, err := catalog.Resolve("example/test-pattern", catalogRoot(t))
 	if err != nil {
 		t.Fatalf("resolve: %v", err)
 	}
-	if !strings.HasSuffix(got, "mxl-examples/test-pattern.manifest.airchain.yaml") {
+	if !strings.HasSuffix(got, "example/test-pattern.manifest.airchain.yaml") {
 		t.Fatalf("unexpected path: %s", got)
 	}
 }
 
 func TestResolve_RefWithVersionStripsAtSuffix(t *testing.T) {
-	got, err := catalog.Resolve("mxl-examples/file-record@0.1.0", catalogRoot(t))
+	got, err := catalog.Resolve("example/file-record@0.1.0", catalogRoot(t))
 	if err != nil {
 		t.Fatalf("resolve: %v", err)
 	}
@@ -37,8 +38,47 @@ func TestResolve_RefWithVersionStripsAtSuffix(t *testing.T) {
 	}
 }
 
+// A ref resolves to an airchain file as it does to a node manifest: a
+// publisher's names are one namespace, and the file's name says which
+// kind the catalog holds.
+func TestResolve_RefToAirchainFile(t *testing.T) {
+	for _, ref := range []string{"example/quickstart", "example/file-playout@0.1.0"} {
+		got, err := catalog.Resolve(ref, catalogRoot(t))
+		if err != nil {
+			t.Fatalf("resolve %s: %v", ref, err)
+		}
+		name := strings.TrimPrefix(strings.Split(ref, "@")[0], "example/")
+		if !strings.HasSuffix(got, filepath.Join("example", name+".airchain")) {
+			t.Fatalf("%s: unexpected path: %s", ref, got)
+		}
+	}
+}
+
+// A catalog directory that already names a publisher resolves both
+// kinds too, and a node manifest is looked for before an airchain file.
+func TestResolve_PublisherDirAndOrder(t *testing.T) {
+	publisherDir := filepath.Join(catalogRoot(t), "example")
+	got, err := catalog.Resolve("example/quickstart", publisherDir)
+	if err != nil || !strings.HasSuffix(got, "quickstart.airchain") {
+		t.Fatalf("resolve under a publisher dir: %q, %v", got, err)
+	}
+
+	dir := t.TempDir()
+	for _, name := range []string{"both.manifest.airchain.yaml", "both.airchain", "yaml-form.airchain.yaml"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("kind: Node\n"), 0o644); err != nil {
+			t.Fatalf("write: %v", err)
+		}
+	}
+	if got, err := catalog.Resolve("acme/both", dir); err != nil || !strings.HasSuffix(got, "both.manifest.airchain.yaml") {
+		t.Errorf("a node manifest comes first: %q, %v", got, err)
+	}
+	if got, err := catalog.Resolve("acme/yaml-form", dir); err != nil || !strings.HasSuffix(got, "yaml-form.airchain.yaml") {
+		t.Errorf("the .airchain.yaml form resolves: %q, %v", got, err)
+	}
+}
+
 func TestResolve_FilePathPassesThrough(t *testing.T) {
-	abs := filepath.Join(catalogRoot(t), "mxl-examples", "test-pattern.manifest.airchain.yaml")
+	abs := filepath.Join(catalogRoot(t), "example", "test-pattern.manifest.airchain.yaml")
 	got, err := catalog.Resolve(abs, "")
 	if err != nil {
 		t.Fatalf("resolve: %v", err)
@@ -49,9 +89,14 @@ func TestResolve_FilePathPassesThrough(t *testing.T) {
 }
 
 func TestResolve_ErrorOnUnknownRef(t *testing.T) {
-	_, err := catalog.Resolve("mxl-examples/no-such-node", catalogRoot(t))
+	_, err := catalog.Resolve("example/no-such-node", catalogRoot(t))
 	if err == nil {
 		t.Fatal("expected error for unknown ref")
+	}
+	for _, want := range []string{"no-such-node.manifest.airchain.yaml", "no-such-node.airchain"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("the error should name %s, got: %v", want, err)
+		}
 	}
 }
 

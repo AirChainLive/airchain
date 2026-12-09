@@ -1,0 +1,267 @@
+# Example: File Record (MXL → file)
+#
+# Reads an MXL video flow and, when one is connected, an MXL audio flow,
+# encodes to H.264 + AAC, and muxes to one MP4 (or MKV) file on disk.
+# Sink node, the opposite of file-loop. Pairs with test-pattern /
+# file-loop / any source or generator node to make airchain pipelines
+# feel complete: "I can pipe through this and save the result."
+#
+# A GStreamer pipeline: two `nmossrc` elements of NvNmos, which wrap the
+# `mxlsrc` element of the gst-mxl-rs plugin from dmf-mxl/mxl, into x264,
+# AAC and a muxer. Each input reads only while the platform has its NMOS
+# Receiver active. The video Receiver accepts one format: the raster and
+# rate of the settings width, height and frame_rate, which a runtime
+# takes from the upstream flow (placeholder settings).
+#
+# Two CPU cores are for x264 software encode; shutdown time covers the
+# mux trailer and flush.
+#
+# Draft 0.1 shape: flow ids and the Domain path are not
+# configuration parameters. The runtime hands the node its Domain through
+# MXL_DOMAIN (spec.integrations.mxl.domain). It stages the id of each
+# flow the node reads or writes over NMOS IS-05 and activates it, at the
+# port spec.integrations.nmos.endpoint declares (node-manifest section 6).
+# No health block is declared: the image serves no probe and no metric,
+# and emits no event. The node is live while its process runs
+# (node-manifest section 8.1).
+
+apiVersion: airchain.io/v1
+kind: Node
+metadata:
+  ref: example/file-record
+  name: file-record
+  version: 0.1.0
+  manifestVersion: '0.1'
+  publisher: example
+  license:
+    kind: free
+    summary: >
+      Apache-2.0. Encodes via x264 (GPL) and avenc_aac (LGPL). Consult MPEG-LA for
+      H.264 patent licensing on redistribution.
+    terms_url: https://github.com/AirChainLive/airchain/blob/main/LICENSE
+  image:
+    ref: example/file-record:0.1.0
+  homepage: https://github.com/AirChainLive/airchain/tree/main/docker/file-record
+  description: >
+    Captures an MXL video flow, and an audio flow when one is connected, to one
+    continuous file on disk: H.264 and AAC in MP4 or MKV. A sink node, the
+    opposite of file-loop.
+  tags:
+    - sink
+    - file
+    - record
+    - capture
+    - mp4
+    - h264
+    - aac
+    - mxl
+    - gstreamer
+spec:
+  role: sink
+  provisioning:
+    type: container
+    image: ghcr.io/airchainlive/file-record:0.1.0
+    platforms:
+      - linux/amd64
+      - linux/arm64
+    user: '1000:1000'
+  inputs:
+    - id: video_in
+      displayName: Video (MXL)
+      media:
+        type: video/v210
+        constraints:
+          width: [1280, 1920]
+          height: [720, 1080]
+      required: true
+    - id: audio_in
+      displayName: Audio (MXL)
+      required: false
+      media:
+        type: audio/float32
+        constraints:
+          sampleRates: [48000]
+          channels: [2]
+  outputs: []
+  storage:
+    - id: recordings
+      mountPath: /recordings
+      access: write
+      description: The files the recorder writes.
+  settingsEndpoint:
+    port: 8080
+    path: /settings
+  config:
+    - id: output_file
+      displayName: Output File Path
+      description: >
+        Absolute path inside the container for the output file, under the
+        `recordings` storage.
+      type: string
+      required: true
+      default: /recordings/output.mp4
+      requiresRestart: true
+    - id: container_format
+      displayName: Container
+      type: enum
+      values:
+        - mp4
+        - mkv
+      default: mp4
+      requiresRestart: true
+    - id: video_bitrate_kbps
+      displayName: Video Bitrate
+      type: integer
+      default: 8000
+      range: [500, 50000]
+      unit: kbps
+      requiresRestart: true
+    - id: video_preset
+      displayName: x264 Preset
+      description: >
+        Speed/quality trade-off at the set bitrate. `ultrafast` uses the least CPU;
+        the slower presets give a better picture.
+      type: enum
+      values:
+        - ultrafast
+        - superfast
+        - veryfast
+        - faster
+        - fast
+        - medium
+        - slow
+      default: veryfast
+      requiresRestart: true
+    - id: audio_bitrate_kbps
+      displayName: Audio Bitrate
+      type: integer
+      default: 192
+      range: [32, 320]
+      unit: kbps
+      requiresRestart: true
+    - id: width
+      displayName: Input Width
+      description: >
+        Width of the video flow the node reads. The video Receiver accepts this
+        raster and rate only. A runtime sets it from the upstream flow.
+      type: enum
+      values: [1280, 1920]
+      default: 1920
+      unit: px
+      placeholder: true
+      requiresRestart: true
+    - id: height
+      displayName: Input Height
+      description: >
+        Height of the video flow the node reads. A runtime sets it from the
+        upstream flow.
+      type: enum
+      values: [720, 1080]
+      default: 1080
+      unit: px
+      placeholder: true
+      requiresRestart: true
+    - id: frame_rate
+      displayName: Input Frame Rate
+      description: >
+        Frame rate of the video flow the node reads, in fps. A runtime sets it
+        from the upstream flow.
+      type: enum
+      values: [29.97, 59.94, 25, 50, 24]
+      default: 29.97
+      placeholder: true
+      requiresRestart: true
+  resources:
+    requests:
+      cpu: '2'
+      memory: 512Mi
+  integrations:
+    mxl:
+      version: '>=1.1.0 <2.0.0'
+      role:
+        - reader
+      flowTypes:
+        - video
+        - audio
+      domain:
+        env: MXL_DOMAIN
+    nmos:
+      endpoint:
+        port: 3212
+  lifecycle:
+    startup:
+      typicalSeconds: 2
+      maxSeconds: 10
+      readinessSignal: Receivers video_in and audio_in listed in the NMOS Node API
+    shutdown:
+      graceful: true
+      typicalSeconds: 3
+      signal: SIGTERM
+  license:
+    entitlement:
+      model: none
+    display:
+      name: Apache License 2.0
+      url: https://www.apache.org/licenses/LICENSE-2.0
+  ui:
+    displayName: Record an MXL Flow to File
+    shortDescription: MXL video + audio → one MP4/MKV file on disk.
+    longDescription: |
+      The sink that makes airchain pipelines feel complete. Pipe
+      anything through it and you get an MP4 you can replay.
+
+      Encodes with x264 (software) + AAC. For broadcast-grade
+      hardware encode (e.g. NVENC), use a dedicated hardware encoder
+      node.
+
+      Each input reads only while the platform has its NMOS
+      Receiver active, and the file grows only while the video
+      Receiver is active. The video Receiver accepts one format, the
+      one in `width`, `height` and `frame_rate`.
+
+      Limitations:
+        * x264 software encode, 8-bit 4:2:0; for live broadcast use
+          a hardware encoder node.
+        * No PTP timestamp preservation on the output file; the
+          recorded timeline is the local encoder's wall-clock.
+        * One continuous file, and no fragmented MP4: an MP4 file
+          plays once the node has stopped and written the end of the
+          file.
+    icon: builtin:save
+    categories:
+      - sink
+      - file
+      - record
+    tags:
+      - record
+      - capture
+      - mp4
+      - mkv
+      - h264
+      - aac
+      - mxl-reader
+    color: '#D32F2F'
+    badge: community
+    config:
+      schemaRef: '#/spec/config'
+      layout:
+        groups:
+          - id: output
+            title: Output File
+            fields:
+              - output_file
+              - container_format
+          - id: encoding
+            title: Encoding
+            fields:
+              - video_bitrate_kbps
+              - video_preset
+              - audio_bitrate_kbps
+            collapsed: true
+          - id: input
+            title: Input Format
+            fields:
+              - width
+              - height
+              - frame_rate
+            collapsed: true

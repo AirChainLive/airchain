@@ -1,0 +1,90 @@
+# Example airchain: File Playout (looped file to file)
+#
+# Two nodes of the open reference set and one connection:
+#
+#   file-loop.video_out  ->  file-record.video_in
+#
+# What it does: example/file-loop plays the video of one media file from
+# its `media` storage, again and again, conforms it to 1920x1080 at
+# 29.97 fps and writes it to MXL as one video flow. example/file-record
+# reads that flow, encodes H.264 and writes one MP4 file into its
+# `recordings` storage.
+#
+# file-loop writes video only, so the recorder's audio input is left
+# unconnected. It is not a required input, and the recording has no
+# sound.
+#
+# The file is written to be shared:
+#   - The file to play differs per site, so it is a chain parameter
+#     (input_file), set when the chain is deployed. Its default is a
+#     placeholder: set the parameter to a file in your own media storage.
+#   - Both refs pin an exact version, so the file runs the same nodes
+#     wherever it is imported.
+#   - It has no open input: the file player is the crossing into the
+#     graph, so an importer links no source.
+#   - It names no secret, and neither node needs a licence.
+#   - It carries no MXL Domain path, no flow id and no storage location.
+#     The platform that runs the file supplies the Domain and the flow
+#     ids, and decides where the `media` and `recordings` storage live.
+#     Both paths below are paths inside the storage each manifest
+#     declares (spec.storage[]).
+
+apiVersion: airchain.io/v1
+kind: Airchain
+
+metadata:
+  name: file-playout
+  version: 0.1.0
+  manifestVersion: "0.1"
+  publisher: example
+  ref: example/file-playout
+  description: >
+    Plays the video of one media file in a loop, writes it to MXL as one video
+    flow and records it to one MP4 file. The file to play is a chain parameter,
+    set when the chain is deployed. Video only: the recording has no sound.
+  homepage: https://github.com/AirChainLive/airchain/tree/main/catalog
+  tags:
+    - demo
+    - file
+    - playout
+    - loop
+    - record
+    - mxl
+
+spec:
+  parameters:
+    - id: input_file
+      type: string
+      default: /media/clip.mp4
+      description: >
+        The media file to play: an absolute path inside the file player's
+        `media` storage.
+
+  nodes:
+    # The crossing in: one file, looped, written to MXL as video.
+    - id: file-loop
+      ref: example/file-loop@0.1.0
+      displayName: File Player
+      config:
+        input_file: ${parameters.input_file}
+        output_width: 1920
+        output_height: 1080
+        output_fps: 29.97
+        loop_mode: seek-to-zero
+
+    # The crossing out: the video flow into one MP4 file. The bitrates and
+    # the preset stay at the manifest's defaults. width, height and
+    # frame_rate are the format of the video flow it reads, the file
+    # player's.
+    - id: file-record
+      ref: example/file-record@0.1.0
+      displayName: Recorder
+      config:
+        output_file: /recordings/playout.mp4
+        container_format: mp4
+        width: 1920
+        height: 1080
+        frame_rate: 29.97
+
+  connections:
+    - { from: file-loop.video_out, to: file-record.video_in }

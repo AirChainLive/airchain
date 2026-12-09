@@ -1,0 +1,54 @@
+{
+  "source": "catalog/example/file-playlist.manifest.airchain.yaml",
+  "ref": "example/file-playlist",
+  "name": "file-playlist",
+  "settingsEndpoint": {
+    "port": 8080,
+    "path": "/settings"
+  },
+  "nmosEndpoint": {
+    "port": 3212
+  },
+  "config": [
+    {
+      "id": "playlist_file",
+      "type": "string",
+      "required": true
+    },
+    {
+      "id": "output_width",
+      "type": "integer",
+      "default": 1920,
+      "range": [
+        320,
+        3840
+      ]
+    },
+    {
+      "id": "output_height",
+      "type": "integer",
+      "default": 1080,
+      "range": [
+        240,
+        2160
+      ]
+    },
+    {
+      "id": "output_fps",
+      "type": "enum",
+      "default": 29.97,
+      "values": [
+        29.97,
+        59.94,
+        25,
+        50,
+        24
+      ]
+    },
+    {
+      "id": "playlist_loop",
+      "type": "boolean",
+      "default": true
+    }
+  ]
+}

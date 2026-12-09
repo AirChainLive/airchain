@@ -1,0 +1,21 @@
+# YAML 1.2 core schema numbers, serialized as ECMAScript numbers.
+int: 1
+float-one: 1.0
+trailing-dot: 1.
+exp: 1e3
+exp-upper: 2.5E+2
+small: 0.000001
+smaller: 1.5e-7
+tenth: 0.1
+leading-dot: .5
+plus: +12
+neg-zero: -0.0
+hex: 0x1F
+octal: 0o17
+leading-zero: 017
+max-safe: 9007199254740991
+big-float: 1e21
+just-under: 123456789012345678901.0
+quoted: "1.0"
+underscore: 1_000
+sexagesimal: 1:30

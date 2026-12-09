@@ -1,0 +1,2963 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://airchain.live/schemas/node-manifest.schema.json",
+  "title": "Airchain Node Manifest 0.1",
+  "description": "Authoritative JSON Schema for the Airchain Node Manifest, draft 0.1 (unreleased). A node is one MXL media function: inside a graph it moves media only as MXL flows, and it ships as one or more containers, every one of them listed in spec.provisioning. metadata.manifestVersion MUST be '0.1'. The schema states the MXL rules (the Domain is runtime-provided, flow ids are never authored, every node goes live over NMOS IS-04 and IS-05 with the MXL transport of AMWA BCP-007-03), uses the AMWA-registered MXL media types, defines data-port rules with declared vendor extensions, a DSL-aligned entitlement block, runtime packages, feature requirements, the external services the node calls, the ports it listens on and the storage it needs, the node's settings and the endpoint they are pushed to, its own control API, and health and NMOS shapes, and closes every object to unknown keys except vendor extensions of the form x-<vendor>-<key>. See node-manifest.md.",
+  "type": "object",
+  "required": [
+    "apiVersion",
+    "kind",
+    "metadata",
+    "spec"
+  ],
+  "properties": {
+    "apiVersion": {
+      "type": "string",
+      "description": "API group and version. MUST be 'airchain.io/v1'.",
+      "const": "airchain.io/v1"
+    },
+    "kind": {
+      "type": "string",
+      "description": "Resource kind. MUST be 'Node'.",
+      "const": "Node"
+    },
+    "metadata": {
+      "$ref": "#/$defs/metadata"
+    },
+    "spec": {
+      "$ref": "#/$defs/spec"
+    },
+    "examples": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/example"
+      },
+      "description": "Worked configuration examples, rendered by registries and used by quality gates."
+    }
+  },
+  "patternProperties": {
+    "^x-[a-z0-9]+-[A-Za-z0-9_.-]+$": {}
+  },
+  "additionalProperties": false,
+  "$defs": {
+    "metadata": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "Lowercase kebab-case identifier, unique within a publisher.",
+          "pattern": "^[a-z][a-z0-9-]*$",
+          "maxLength": 64
+        },
+        "version": {
+          "type": "string",
+          "description": "Semantic version of the node (strict semver).",
+          "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.-]+)?(?:\\+[0-9A-Za-z.-]+)?$"
+        },
+        "manifestVersion": {
+          "type": "string",
+          "description": "Version marker. A manifest MUST declare '0.1'. A runtime MUST reject a version it does not know.",
+          "const": "0.1"
+        },
+        "publisher": {
+          "type": "string",
+          "description": "Publisher identity and registry namespace (vendor slug). Required: registry addressing and the canonical image reference derive from it.",
+          "pattern": "^[a-z0-9][a-z0-9-]*$"
+        },
+        "ref": {
+          "type": "string",
+          "description": "Canonical registry reference <publisher>/<name>. It MUST equal metadata.publisher + '/' + metadata.name.",
+          "pattern": "^[a-z0-9][a-z0-9-]*/[a-z][a-z0-9-]*$"
+        },
+        "license": {
+          "description": "Licensing posture (what the registry shows and the acquisition gate enforces). Either an SPDX identifier or 'LicenseRef-<name>' for the source licence, or the structured posture object. Runtime entitlement lives in spec.license.",
+          "oneOf": [
+            {
+              "type": "string",
+              "description": "SPDX identifier or LicenseRef-<name>."
+            },
+            {
+              "$ref": "#/$defs/metadataLicense"
+            }
+          ]
+        },
+        "image": {
+          "$ref": "#/$defs/metadataImage"
+        },
+        "deprecated": {
+          "$ref": "#/$defs/metadataDeprecated"
+        },
+        "homepage": {
+          "type": "string",
+          "description": "Project homepage URL.",
+          "format": "uri"
+        },
+        "description": {
+          "type": "string",
+          "description": "Short human-readable description."
+        },
+        "tags": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Free-form registry search tags."
+        },
+        "icon": {
+          "type": "string",
+          "description": "Path or URI to an icon."
+        }
+      },
+      "patternProperties": {
+        "^x-[a-z0-9]+-[A-Za-z0-9_.-]+$": {}
+      },
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "version",
+        "manifestVersion",
+        "publisher",
+        "ref"
+      ],
+      "description": "Identity of the node."
+    },
+    "metadataLicense": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "description": "Licensing posture. 'free': anyone may pull and run. 'commercial': an entitlement from the publisher is required to pull. 'unspecified': the publisher has not declared; this is LOCKED, treated exactly like 'commercial' by registries, runtimes and CLIs.",
+          "enum": [
+            "free",
+            "commercial",
+            "unspecified"
+          ]
+        },
+        "summary": {
+          "type": "string",
+          "description": "One-line plaintext summary of the posture.",
+          "maxLength": 200
+        },
+        "terms_url": {
+          "type": "string",
+          "description": "Where the operator can read the full terms.",
+          "format": "uri-reference"
+        },
+        "contact": {
+          "type": "string",
+          "description": "Email, mailto: URI or https:// URL for licensing inquiries. Required by the registry quality gate when kind is commercial."
+        }
+      },
+      "patternProperties": {
+        "^x-[a-z0-9]+-[A-Za-z0-9_.-]+$": {}
+      },
+      "additionalProperties": false,
+      "required": [
+        "kind"
+      ],
+      "description": "Structured licensing-posture declaration."
+    },
+    "metadataImage": {
+      "type": "object",
+      "properties": {
+        "ref": {
+          "type": "string",
+          "description": "Canonical reference <publisher>/<node>:<version> resolved through the registry's OCI proxy. <publisher> matches metadata.publisher, <node> matches metadata.name, <version> matches metadata.version.",
+          "pattern": "^[a-z0-9][a-z0-9-]*\\/[a-z][a-z0-9-]*:[a-zA-Z0-9-_.+]+$"
+        },
+        "digest": {
+          "type": "string",
+          "description": "OCI digest of the published image (sha256:<hex>). Registries SHOULD record it at publish time.",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        }
+      },
+      "patternProperties": {
+        "^x-[a-z0-9]+-[A-Za-z0-9_.-]+$": {}
+      },
+      "additionalProperties": false,
+      "required": [
+        "ref"
+      ],
+      "description": "Canonical airchain image reference, independent of spec.provisioning.image."
+    },
+    "metadataDeprecated": {
+      "type": "object",
+      "properties": {
+        "since": {
+          "type": "string",
+          "description": "ISO-8601 date the deprecation was declared.",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "reason": {
+          "type": "string",
+          "description": "Plain-language reason, in operator terms.",
+          "minLength": 1
+        },
+        "replacement": {
+          "type": "string",
+          "description": "What to use instead: another ref, or a ref plus configuration. Say 'none' explicitly when nothing replaces it.",
+          "minLength": 1
+        }
+      },
+      "patternProperties": {
+        "^x-[a-z0-9]+-[A-Za-z0-9_.-]+$": {}
+      },
+      "additionalProperties": false,
+      "required": [
+        "since",
+        "reason",
+        "replacement"
+      ],
+      "description": "Deprecation declaration by the publisher. Governs authoring, never execution: an airchain file that references a ref whose resolved manifest carries this block is refused in new or edited files (airchain-spec rule 12); deployments already running keep reconciling."
+    },
+    "spec": {
+      "type": "object",
+      "properties": {
+        "role": {
+          "type": "string",
+          "description": "What the node does with media (node-manifest.md section 1.1). A 'source' brings media into MXL from outside. A 'generator' creates content itself, with no input and no media from outside. A 'transform' reads flows and writes flows derived from them, whatever the output carries. A 'sink' reads flows and writes none. The allOf of this object enforces the ports each role declares: a source at least one output; a generator at least one output and no input; a transform at least one input and at least one output; a sink at least one input and no output. A source MAY declare input ports that carry a return feed out through the crossing; it does not derive its outputs from them.",
+          "enum": [
+            "source",
+            "generator",
+            "transform",
+            "sink"
+          ]
+        },
+        "provisioning": {
+          "$ref": "#/$defs/provisioning"
+        },
+        "runtimePackages": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/runtimePackage"
+          },
+          "description": "Run-time packages the runtime delivers beside the node's containers, described by effect: a read-only volume at a path (model weights), or files placed at a path before the node starts (a licensed library).",
+          "uniqueItems": true
+        },
+        "requires": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^(st2110|ptp|gpu|npu|dpu|fpga|fabrics|x-[a-z0-9]+-[a-z0-9-]+)$"
+          },
+          "description": "Platform features the runtime provides that the node needs before it can start, declared so a runtime can refuse with a condition instead of crash-looping and a registry can label the node. The well-known values are st2110, ptp, gpu, npu, dpu, fpga and fabrics (node-manifest.md section 7.5); adding one is a change to the specification. Any other value has the form x-<vendor>-<feature>. A protocol SDK the node bundles (NDI, for example) is part of the media function and is not a requirement. This is NOT licensing; licensing lives in spec.license.",
+          "uniqueItems": true
+        },
+        "externalServices": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/externalService"
+          },
+          "description": "Every service outside the runtime that the node calls at run time, whatever its role: a hosted AI model, a licence or activation server of its own, a telemetry collector, a storage service. A node MUST declare each one here, so that every call leaving the node is visible before deployment. Not listed: the runtime, the MXL flows and control interfaces this manifest declares, and the DSL lease exchange declared in spec.license. Models shipped as files are spec.runtimePackages entries instead."
+        },
+        "listeners": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/listener"
+          },
+          "description": "Every port a container of the node listens on for media or signalling from outside the platform. Not listed: the settings endpoint, the GUI, health probes and NMOS, which the platform itself calls. The platform maps an outside address and port to each listener and shows them to the operator. They are never in a chain file, and a setting MUST NOT carry a listening port (node-manifest.md section 7.7)."
+        },
+        "storage": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/storage"
+          },
+          "description": "Storage the node needs. The platform provides a directory at each mountPath; what is stored there and where it really lives are the platform's and the site's. A setting that holds a file path names a location under a declared mountPath. Different from spec.runtimePackages, which are files the publisher fixes (node-manifest.md section 7.8)."
+        },
+        "inputs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/port"
+          },
+          "description": "Typed input ports. Every port is an MXL flow the node reads."
+        },
+        "outputs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/port"
+          },
+          "description": "Typed output ports. Every port is an MXL flow the node writes."
+        },
+        "config": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/configParam"
+          },
+          "description": "The node's settings. Each entry defines one: its type, range, default and whether a change needs a restart. A chain file carries the values, and the platform pushes them to spec.settingsEndpoint."
+        },
+        "settingsEndpoint": {
+          "$ref": "#/$defs/settingsEndpoint"
+        },
+        "resources": {
+          "$ref": "#/$defs/resources"
+        },
+        "health": {
+          "$ref": "#/$defs/health"
+        },
+        "integrations": {
+          "$ref": "#/$defs/integrations"
+        },
+        "lifecycle": {
+          "$ref": "#/$defs/lifecycle"
+        },
+        "license": {
+          "$ref": "#/$defs/license",
+          "description": "Runtime entitlement in IAMT DSL vocabulary. Absent means entitlement.model: none."
+        },
+        "ui": {
+          "$ref": "#/$defs/ui"
+        },
+        "actions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/action"
+          },
+          "description": "Declarative node actions an operator invokes while the node runs. Part of the operator surface (node-manifest.md section 8.0)."
+        },
+        "operatorSurface": {
+          "$ref": "#/$defs/operatorSurface"
+        },
+        "preview": {
+          "$ref": "#/$defs/preview"
+        }
+      },
+      "patternProperties": {
+        "^x-[a-z0-9]+-[A-Za-z0-9_.-]+$": {}
+      },
+      "additionalProperties": false,
+      "required": [
+        "role",
+        "provisioning",
+        "integrations"
+      ],
+      "description": "Node specification.",
+      "allOf": [
+        {
+          "if": {
+            "required": [
+              "role"
+            ],
+            "properties": {
+              "role": {
+                "const": "source"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "outputs"
+            ],
+            "properties": {
+              "outputs": {
+                "minItems": 1
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "role"
+            ],
+            "properties": {
+              "role": {
+                "const": "generator"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "outputs"
+            ],
+            "properties": {
+              "inputs": {
+                "maxItems": 0
+              },
+              "outputs": {
+                "minItems": 1
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "role"
+            ],
+            "properties": {
+              "role": {
+                "const": "transform"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "inputs",
+              "outputs"
+            ],
+            "properties": {
+              "inputs": {
+                "minItems": 1
+              },
+              "outputs": {
+                "minItems": 1
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "role"
+            ],
+            "properties": {
+              "role": {
+                "const": "sink"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "inputs"
+            ],
+            "properties": {
+              "inputs": {
+                "minItems": 1
+              },
+              "outputs": {
+                "maxItems": 0
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "resources"
+            ],
+            "properties": {
+              "resources": {
+                "required": [
+                  "accelerators"
+                ],
+                "properties": {
+                  "accelerators": {
+                    "contains": {
+                      "required": [
+                        "kind",
+                        "use"
+                      ],
+                      "properties": {
+                        "kind": {
+                          "const": "gpu"
+                        },
+                        "use": {
+                          "const": "required"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "requires"
+            ],
+            "properties": {
+              "requires": {
+                "contains": {
+                  "const": "gpu"
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "resources"
+            ],
+            "properties": {
+              "resources": {
+                "required": [
+                  "accelerators"
+                ],
+                "properties": {
+                  "accelerators": {
+                    "contains": {
+                      "required": [
+                        "kind",
+                        "use"
+                      ],
+                      "properties": {
+                        "kind": {
+                          "const": "npu"
+                        },
+                        "use": {
+                          "const": "required"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "requires"
+            ],
+            "properties": {
+              "requires": {
+                "contains": {
+                  "const": "npu"
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "resources"
+            ],
+            "properties": {
+              "resources": {
+                "required": [
+                  "accelerators"
+                ],
+                "properties": {
+                  "accelerators": {
+                    "contains": {
+                      "required": [
+                        "kind",
+                        "use"
+                      ],
+                      "properties": {
+                        "kind": {
+                          "const": "dpu"
+                        },
+                        "use": {
+                          "const": "required"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "requires"
+            ],
+            "properties": {
+              "requires": {
+                "contains": {
+                  "const": "dpu"
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "resources"
+            ],
+            "properties": {
+              "resources": {
+                "required": [
+                  "accelerators"
+                ],
+                "properties": {
+                  "accelerators": {
+                    "contains": {
+                      "required": [
+                        "kind",
+                        "use"
+                      ],
+                      "properties": {
+                        "kind": {
+                          "const": "fpga"
+                        },
+                        "use": {
+                          "const": "required"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "requires"
+            ],
+            "properties": {
+              "requires": {
+                "contains": {
+                  "const": "fpga"
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "config"
+            ],
+            "properties": {
+              "config": {
+                "type": "array",
+                "minItems": 1
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "settingsEndpoint"
+            ]
+          }
+        },
+        {
+          "if": {
+            "anyOf": [
+              {
+                "required": [
+                  "inputs"
+                ],
+                "properties": {
+                  "inputs": {
+                    "type": "array",
+                    "contains": {
+                      "type": "object",
+                      "required": [
+                        "media"
+                      ],
+                      "properties": {
+                        "media": {
+                          "type": "object",
+                          "required": [
+                            "type"
+                          ],
+                          "properties": {
+                            "type": {
+                              "type": "string",
+                              "pattern": "^event/"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "required": [
+                  "outputs"
+                ],
+                "properties": {
+                  "outputs": {
+                    "type": "array",
+                    "contains": {
+                      "type": "object",
+                      "required": [
+                        "media"
+                      ],
+                      "properties": {
+                        "media": {
+                          "type": "object",
+                          "required": [
+                            "type"
+                          ],
+                          "properties": {
+                            "type": {
+                              "type": "string",
+                              "pattern": "^event/"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            ]
+          },
+          "then": {
+            "required": [
+              "integrations"
+            ],
+            "properties": {
+              "integrations": {
+                "required": [
+                  "mxl"
+                ],
+                "properties": {
+                  "mxl": {
+                    "required": [
+                      "flowTypes"
+                    ],
+                    "properties": {
+                      "flowTypes": {
+                        "contains": {
+                          "const": "event"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "provisioning": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "description": "How an instance is provisioned. 'container' is the only type; a transport crossing (an ST 2110 receiver or sender, an SRT gateway) is a node provisioned as a container. A slot in a platform's own pool of sources or outputs is not a node and has no manifest.",
+          "enum": [
+            "container"
+          ]
+        },
+        "image": {
+          "type": "string",
+          "description": "Wire image reference the runtime pulls for the node's main container, the one that reads and writes MXL: registry/repo:tag or registry/repo@sha256:<digest>. A tag or digest is required.",
+          "pattern": "^[^\\s@]+(?::[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}|@sha256:[0-9a-f]{64})$"
+        },
+        "sidecars": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/sidecar"
+          },
+          "description": "Every container of the node other than the main one. A node is one media function and MAY ship as several containers; the manifest lists each with its image and purpose, and a runtime MUST NOT run, as part of the node, a container the manifest does not list. A runtime's own helper beside a node is not a container of the node."
+        },
+        "platforms": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z0-9]+/[a-z0-9_]+$"
+          },
+          "description": "OCI platforms the image is published for, e.g. linux/amd64, linux/arm64.",
+          "uniqueItems": true,
+          "default": [
+            "linux/amd64"
+          ]
+        },
+        "user": {
+          "type": "string",
+          "description": "Numeric uid, or uid:gid, the image runs as. Numeric only: a named USER cannot be mapped to file permissions on the MXL Domain, to which the runtime gives this user access. Non-root recommended.",
+          "pattern": "^[0-9]+(:[0-9]+)?$"
+        }
+      },
+      "patternProperties": {
+        "^x-[a-z0-9]+-[A-Za-z0-9_.-]+$": {}
+      },
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "image"
+      ],
+      "description": "Provisioning. The container contract is normative (node-manifest.md section 7.2): every container is listed, one process per container, SIGTERM-clean MXL writer close, logs to stdout, settings taken over the settings endpoint keyed by spec.config[].id with no interactive step, no authored MXL paths or flow ids, the NMOS APIs served at integrations.nmos.endpoint."
+    },
+    "sidecar": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Stable identifier, unique within the node.",
+          "pattern": "^[a-z][a-z0-9-]*$"
+        },
+        "image": {
+          "type": "string",
+          "description": "Wire image reference the runtime pulls for this container, with a tag or digest.",
+          "pattern": "^[^\\s@]+(?::[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}|@sha256:[0-9a-f]{64})$"
+        },
+        "purpose": {
+          "type": "string",
+          "description": "What the container does for the node, in operator terms.",
+          "minLength": 1
+        },
+        "user": {
+          "type": "string",
+          "description": "Numeric uid, or uid:gid, the container runs as. Defaults to spec.provisioning.user.",
+          "pattern": "^[0-9]+(:[0-9]+)?$"
+        }
+      },
+      "patternProperties": {
+        "^x-[a-z0-9]+-[A-Za-z0-9_.-]+$": {}
+      },
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "image",
+        "purpose"
+      ],
+      "description": "A container of the node beside the main one. It is part of the node's media function, runs under the same contract, and is published for every platform in spec.provisioning.platforms."
+    },
+    "runtimePackage": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Stable identifier.",
+          "pattern": "^[a-z][a-z0-9-]*$"
+        },
+        "kind": {
+          "type": "string",
+          "description": "What the runtime delivers. 'volume': the package's files appear read-only at mountPath for the life of the node. 'prestart': the package's files are placed at mountPath before the node starts, and the node may write to them.",
+          "enum": [
+            "volume",
+            "prestart"
+          ]
+        },
+        "ref": {
+          "type": "string",
+          "description": "OCI reference of the image that carries the package's files, with a tag or digest.",
+          "pattern": "^[^\\s@]+(?::[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}|@sha256:[0-9a-f]{64})$"
+        },
+        "mountPath": {
+          "type": "string",
+          "description": "Where the package's files appear inside the node's containers.",
+          "pattern": "^/"
+        },
+        "description": {
+          "type": "string"
+        },
+        "optional": {
+          "type": "boolean",
+          "description": "True when the node runs, degraded, without this package.",
+          "default": false
+        }
+      },
+      "patternProperties": {
+        "^x-[a-z0-9]+-[A-Za-z0-9_.-]+$": {}
+      },
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "kind",
+        "ref",
+        "mountPath"
+      ],
+      "description": "A run-time package delivered separately from the node's images, described by its effect."
+    },
+    "listener": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Stable identifier, unique within the node.",
+          "pattern": "^[a-z][a-z0-9-]*$"
+        },
+        "protocol": {
+          "type": "string",
+          "description": "The transport protocol the container listens with.",
+          "enum": [
+            "tcp",
+            "udp"
+          ]
+        },
+        "port": {
+          "type": "integer",
+          "description": "The port inside the container.",
+          "minimum": 1,
+          "maximum": 65535
+        },
+        "endPort": {
+          "type": "integer",
+          "description": "The last port of a contiguous range that starts at port. It MUST be greater than port. Absent: the listener is the single port.",
+          "minimum": 1,
+          "maximum": 65535
+        },
+        "container": {
+          "type": "string",
+          "description": "The id of the spec.provisioning.sidecars[] entry that listens. Absent: the main container listens.",
+          "pattern": "^[a-z][a-z0-9-]*$"
+        },
+        "description": {
+          "type": "string",
+          "description": "What arrives on the port, in operator terms.",
+          "minLength": 1
+        }
+      },
+      "patternProperties": {
+        "^x-[a-z0-9]+-[A-Za-z0-9_.-]+$": {}
+      },
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "protocol",
+        "port",
+        "description"
+      ],
+      "description": "A port, or a contiguous range of ports, that a container of the node listens on for media or signalling from outside the platform. The platform maps an outside address and port to it and shows them to the operator."
+    },
+    "storage": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Stable identifier, unique within the node.",
+          "pattern": "^[a-z][a-z0-9-]*$"
+        },
+        "mountPath": {
+          "type": "string",
+          "description": "Absolute path of the directory inside the container.",
+          "pattern": "^/"
+        },
+        "access": {
+          "type": "string",
+          "description": "What the node does there. 'read': it reads files. 'write': it writes files. 'read-write': both.",
+          "enum": [
+            "read",
+            "write",
+            "read-write"
+          ]
+        },
+        "container": {
+          "type": "string",
+          "description": "The id of the spec.provisioning.sidecars[] entry the directory is provided to. Absent: the main container.",
+          "pattern": "^[a-z][a-z0-9-]*$"
+        },
+        "description": {
+          "type": "string",
+          "description": "What the node keeps or expects there, in operator terms.",
+          "minLength": 1
+        }
+      },
+      "patternProperties": {
+        "^x-[a-z0-9]+-[A-Za-z0-9_.-]+$": {}
+      },
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "mountPath",
+        "access",
+        "description"
+      ],
+      "description": "A directory the platform provides to the node at mountPath. What is stored there and where it really lives are the platform's and the site's."
+    },
+    "port": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Stable port identifier, unique within the node.",
+          "pattern": "^[a-z][a-z0-9_-]*$"
+        },
+        "displayName": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "required": {
+          "type": "boolean",
+          "description": "Whether a chain MUST connect this port.",
+          "default": false
+        },
+        "media": {
+          "$ref": "#/$defs/media"
+        },
+        "maxConnections": {
+          "type": "integer",
+          "description": "Maximum concurrent connections (fan-out for outputs, fan-in for inputs).",
+          "minimum": 1
+        },
+        "cardinality": {
+          "$ref": "#/$defs/portCardinality"
+        }
+      },
+      "patternProperties": {
+        "^x-[a-z0-9]+-[A-Za-z0-9_.-]+$": {}
+      },
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "media"
+      ],
+      "description": "An MXL flow the node reads (input) or writes (output)."
+    },
+    "portCardinality": {
+      "type": "object",
+      "properties": {
+        "min": {
+          "type": "integer",
+          "minimum": 0,
+          "default": 1
+        },
+        "max": {
+          "type": "integer",
+          "description": "Omit for unbounded.",
+          "minimum": 1
+        },
+        "indexPattern": {
+          "type": "string",
+          "description": "Template for the member ids of a port family: a prefix, then '-' or '_', then '{index}' at the end, e.g. 'pip-video-{index}'. A member id therefore uses only the characters of a port id.",
+          "pattern": "^[a-z][a-z0-9_-]*[-_]\\{index\\}$"
+        }
+      },
+      "patternProperties": {
+        "^x-[a-z0-9]+-[A-Za-z0-9_.-]+$": {}
+      },
+      "additionalProperties": false,
+      "description": "Dynamic port families: a port declared once that a chain may instantiate N times."
+    },
+    "media": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "$ref": "#/$defs/mediaType"
+        },
+        "flowType": {
+          "type": "string",
+          "description": "MXL flow type carried on this port. Derived from media.type for the registered types; required for vendor types, where it cannot be derived. An event/* type MUST carry flowType event when it states one.",
+          "enum": [
+            "video",
+            "audio",
+            "ancillary",
+            "data",
+            "event"
+          ]
+        },
+        "constraints": {
+          "$ref": "#/$defs/mediaConstraints"
+        },
+        "flowDefinition": {
+          "$ref": "#/$defs/mxlFlowDefinition"
+        },
+        "requiresSdkExtension": {
+          "type": "string",
+          "description": "Declares that flows of this media type cannot be created or correctly read by the stock MXL SDK and name the extension needed, as <vendor>-<extension>/<major> (e.g. 'acme-mxl-vlg/1'). A port without this field asserts stock-SDK compatibility. Validators MUST refuse to connect a port that requires an extension to one that does not declare support for it.",
+          "pattern": "^[a-z0-9]+-[a-z0-9-]+/[0-9]+$"
+        },
+        "schema": {
+          "type": "string",
+          "description": "URI of the payload schema for data and event payloads (JSON Schema, protobuf descriptor, or a DIT register entry).",
+          "format": "uri-reference"
+        }
+      },
+      "patternProperties": {
+        "^x-[a-z0-9]+-[A-Za-z0-9_.-]+$": {}
+      },
+      "additionalProperties": false,
+      "required": [
+        "type"
+      ],
+      "description": "What the flow carries.",
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "anyOf": [
+                  {
+                    "pattern": "^application/x-[a-z0-9]+-[a-z0-9.+-]+$"
+                  },
+                  {
+                    "pattern": "^urn:x-[a-z0-9]+:format:[a-z0-9.+-]+$"
+                  }
+                ]
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "requiresSdkExtension",
+              "flowType"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "pattern": "^event/(smpte:[0-9a-fA-F]{6}|x-[a-z0-9]+:[a-z0-9.-]+)$"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "flowType": {
+                "const": "event"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "mediaType": {
+      "description": "The payload type of the flow. Registered MXL grain types (AMWA media-types register, BCP-007-03): video/v210, video/v210a, audio/float32, video/smpte291. A data flow is a container: its payload MUST be named. Vendor payloads are application/x-<vendor>-<name> or urn:x-<vendor>:format:<name> and MUST carry requiresSdkExtension and flowType. Event flows (MXL 1.2) are event/smpte:<6-hex DIT> or event/x-<vendor>:<name>.",
+      "anyOf": [
+        {
+          "type": "string",
+          "enum": [
+            "video/v210",
+            "video/v210a",
+            "audio/float32",
+            "video/smpte291"
+          ]
+        },
+        {
+          "type": "string",
+          "pattern": "^application/x-[a-z0-9]+-[a-z0-9.+-]+$"
+        },
+        {
+          "type": "string",
+          "pattern": "^urn:x-[a-z0-9]+:format:[a-z0-9.+-]+$"
+        },
+        {
+          "type": "string",
+          "pattern": "^event/(smpte:[0-9a-fA-F]{6}|x-[a-z0-9]+:[a-z0-9.-]+)$"
+        }
+      ]
+    },
+    "mxlFlowDefinition": {
+      "type": "object",
+      "description": "The IS-04 Flow resource template the node writes (outputs) or accepts (inputs), as MXL's flow_def.json carries it. Field names are IS-04's. For registered media types media_type MUST equal media.type.",
+      "properties": {
+        "format": {
+          "type": "string",
+          "enum": [
+            "urn:x-nmos:format:video",
+            "urn:x-nmos:format:audio",
+            "urn:x-nmos:format:data",
+            "urn:x-nmos:format:event"
+          ]
+        },
+        "media_type": {
+          "type": "string"
+        },
+        "grain_rate": {
+          "$ref": "#/$defs/rational"
+        },
+        "frame_width": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "frame_height": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "interlace_mode": {
+          "type": "string",
+          "enum": [
+            "progressive",
+            "interlaced_tff",
+            "interlaced_bff",
+            "interlaced_psf"
+          ]
+        },
+        "colorspace": {
+          "type": "string",
+          "enum": [
+            "BT601",
+            "BT709",
+            "BT2020",
+            "BT2100"
+          ]
+        },
+        "transfer_characteristic": {
+          "type": "string",
+          "enum": [
+            "SDR",
+            "HLG",
+            "PQ"
+          ]
+        },
+        "components": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "width": {
+                "type": "integer"
+              },
+              "height": {
+                "type": "integer"
+              },
+              "bit_depth": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "name",
+              "width",
+              "height",
+              "bit_depth"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "sample_rate": {
+          "$ref": "#/$defs/rational"
+        },
+        "bit_depth": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "channel_count": {
+          "type": "integer",
+          "description": "Required by MXL for audio flows (not part of standard IS-04).",
+          "minimum": 1
+        },
+        "tags": {
+          "type": "object",
+          "description": "IS-04 tags of the Flow. Each value is an array of strings.",
+          "additionalProperties": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "additionalProperties": true
+    },
+    "rational": {
+      "type": "object",
+      "required": [
+        "numerator"
+      ],
+      "properties": {
+        "numerator": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "denominator": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 1
+        }
+      },
+      "additionalProperties": false
+    },
+    "mediaConstraints": {
+      "type": "object",
+      "properties": {
+        "width": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "description": "Allowed pixel widths."
+        },
+        "height": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "description": "Allowed pixel heights."
+        },
+        "frameRates": {
+          "type": "array",
+          "description": "Allowed frame rates, each a number in frames per second (e.g. 25, 59.94) or a rational {numerator, denominator} (e.g. 30000/1001) for an exact match against flowDefinition.grain_rate.",
+          "items": {
+            "oneOf": [
+              {
+                "type": "number",
+                "minimum": 0
+              },
+              {
+                "$ref": "#/$defs/rational"
+              }
+            ]
+          }
+        },
+        "interlaceModes": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "progressive",
+              "interlaced_tff",
+              "interlaced_bff",
+              "interlaced_psf"
+            ]
+          }
+        },
+        "colorspace": {
+          "oneOf": [
+            {
+              "type": "string",
+              "enum": [
+                "BT601",
+                "BT709",
+                "BT2020",
+                "BT2100"
+              ]
+            },
+            {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "BT601",
+                  "BT709",
+                  "BT2020",
+                  "BT2100"
+                ]
+              },
+              "uniqueItems": true
+            }
+          ],
+          "description": "Accepted colour primaries. Same vocabulary as flowDefinition.colorspace."
+        },
+        "transfer": {
+          "oneOf": [
+            {
+              "type": "string",
+              "enum": [
+                "SDR",
+                "HLG",
+                "PQ"
+              ]
+            },
+            {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "SDR",
+                  "HLG",
+                  "PQ"
+                ]
+              },
+              "uniqueItems": true
+            }
+          ],
+          "description": "Accepted transfer characteristics. Same vocabulary as flowDefinition.transfer_characteristic."
+        },
+        "sampleRates": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "description": "Allowed audio sample rates in Hz."
+        },
+        "channels": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "description": "Allowed audio channel counts."
+        },
+        "channelsMatch": {
+          "type": "string",
+          "description": "Input-only: bind this port's channel count to another port's resolved value (that port's id)."
+        },
+        "did": {
+          "type": "string",
+          "description": "ANC DID byte, hex, for video/smpte291 ports.",
+          "pattern": "^0x[0-9a-fA-F]{2}$"
+        },
+        "sdid": {
+          "type": "string",
+          "description": "ANC SDID byte, hex, for video/smpte291 ports.",
+          "pattern": "^0x[0-9a-fA-F]{2}$"
+        },
+        "maxPayloadBytes": {
+          "type": "integer",
+          "description": "Maximum payload size per grain for vendor data payloads.",
+          "minimum": 1
+        },
+        "maxEventBytes": {
+          "type": "integer",
+          "description": "Maximum logical event size for event ports (fragmented at 4096 bytes on the wire).",
+          "minimum": 1
+        },
+        "codecs": {
+          "type": "array",
+          "uniqueItems": true,
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9]{4}(\\.[A-Za-z0-9]+)*$",
+            "maxLength": 64
+          },
+          "description": "Capability ceiling as RFC 6381 `codecs` values (e.g. avc1.640033 = H.264 High up to level 5.1, mp4a.40.2, opus). On any port each value means: this codec and profile, at this level or lower. It states what the node can emit or accept, never a configured setting; the exact value of a running flow is derived from the bitstream and carried in its flow definition, and compatibility is checked between that value and the receiving port's ceiling."
+        }
+      },
+      "patternProperties": {
+        "^x-[a-z0-9]+-[A-Za-z0-9_.-]+$": {}
+      },
+      "additionalProperties": false,
+      "description": "What the node can accept or produce. Constraints declare capability; a runtime MAY propagate the upstream flow definition into a reader's effective format."
+    },
+    "configParam": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]*$"
+        },
+        "displayName": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "enum": [
+            "string",
+            "number",
+            "integer",
+            "boolean",
+            "enum",
+            "object",
+            "array",
+            "secret-ref",
+            "node-ref"
+          ]
+        },
+        "default": {},
+        "values": {
+          "type": "array",
+          "items": {},
+          "description": "Allowed values for type enum."
+        },
+        "range": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "description": "[min, max] for numeric types.",
+          "minItems": 2,
+          "maxItems": 2
+        },
+        "unit": {
+          "type": "string"
+        },
+        "required": {
+          "type": "boolean",
+          "default": false
+        },
+        "requiresRestart": {
+          "type": "boolean",
+          "description": "A change to this value takes effect at the node's next start: the platform restarts the node and sends the settings again. A setting without it applies at once, with no restart, and is part of the operator surface.",
+          "default": false
+        },
+        "items": {
+          "type": "object",
+          "description": "JSON Schema for the elements of an array parameter, or for the value of an object parameter.",
+          "additionalProperties": true
+        },
+        "placeholder": {
+          "type": "boolean",
+          "description": "Rate and raster values a runtime overrides from the upstream flow definition (format propagation). Advisory.",
+          "default": false
+        }
+      },
+      "patternProperties": {
+        "^x-[a-z0-9]+-[A-Za-z0-9_.-]+$": {}
+      },
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "type"
+      ],
+      "description": "One setting of the node."
+    },
+    "settingsEndpoint": {
+      "type": "object",
+      "description": "Where the platform pushes the node's settings. A container of the node serves HTTP at this port and path, to the platform. GET answers 200 with a JSON object holding the value in force of every setting, keyed by spec.config[].id. PUT carries a JSON object keyed by setting id with the complete set of settings: success is 200 with the values in force; if the node refuses any value it answers 422 with { \"errors\": { \"<id>\": \"<reason>\" } } and applies none of the request. At start the node applies no settings and reads or writes no flow until its first successful PUT; after it, the node reads or writes a flow only while the platform has that flow's Receiver or Sender active (node-manifest.md section 6). The body never carries a secret value: for a secret-ref setting it carries the path of a file the platform mounts that holds the secret. The node does not authenticate operators and is not told who they are; the platform decides who reaches the endpoint and keeps the record (node-manifest.md section 8.2).",
+      "required": [
+        "port"
+      ],
+      "properties": {
+        "port": {
+          "type": "integer",
+          "description": "The port the endpoint is served on.",
+          "minimum": 1,
+          "maximum": 65535
+        },
+        "path": {
+          "type": "string",
+          "description": "The path the endpoint is served at.",
+          "pattern": "^/",
+          "default": "/settings"
+        },
+        "container": {
+          "type": "string",
+          "description": "The id of the spec.provisioning.sidecars[] entry that serves the endpoint. Absent: the main container serves it.",
+          "pattern": "^[a-z][a-z0-9-]*$"
+        }
+      },
+      "patternProperties": {
+        "^x-[a-z0-9]+-[A-Za-z0-9_.-]+$": {}
+      },
+      "additionalProperties": false
+    },
+    "resources": {
+      "type": "object",
+      "properties": {
+        "requests": {
+          "$ref": "#/$defs/resourceQuantities"
+        },
+        "limits": {
+          "$ref": "#/$defs/resourceQuantities"
+        },
+        "crm": {
+          "type": "object",
+          "description": "JT-DMF Compute Resource Management manifest body (apiVersion mxl.media.fn/v1alpha1, kind MxlMediaFunctionParameters): the spec.requirements and reference_platform objects, verbatim. Registries emit the CRM manifest from this block; orchestrators consume it unchanged.",
+          "properties": {
+            "requirements": {
+              "type": "object",
+              "additionalProperties": true
+            },
+            "reference_platform": {
+              "type": "object",
+              "additionalProperties": true
+            }
+          },
+          "additionalProperties": false
+        },
+        "accelerators": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/accelerator"
+          },
+          "description": "Accelerator devices the node uses (GPU, NPU, DPU, FPGA), whether each is required or optional, and the API, driver and compute versions it needs. A runtime that cannot satisfy a required accelerator MUST refuse the node with a condition naming the unmet requirement; for an optional one it MAY run the node without the device."
+        }
+      },
+      "patternProperties": {
+        "^x-[a-z0-9]+-[A-Za-z0-9_.-]+$": {}
+      },
+      "additionalProperties": false,
+      "description": "Resource requirements."
+    },
+    "resourceQuantities": {
+      "type": "object",
+      "properties": {
+        "cpu": {
+          "type": "string",
+          "pattern": "^[0-9]+(\\.[0-9]+)?(m|k|M|G|T|P|E|Ki|Mi|Gi|Ti|Pi|Ei)?$",
+          "description": "Resource quantity (node-manifest.md section 8.5): a decimal number with an optional suffix, e.g. 500m, 2, 256Mi, 4Gi."
+        },
+        "memory": {
+          "type": "string",
+          "pattern": "^[0-9]+(\\.[0-9]+)?(m|k|M|G|T|P|E|Ki|Mi|Gi|Ti|Pi|Ei)?$",
+          "description": "Resource quantity (node-manifest.md section 8.5): a decimal number with an optional suffix, e.g. 500m, 2, 256Mi, 4Gi."
+        },
+        "gpu": {
+          "type": "string",
+          "pattern": "^[0-9]+(\\.[0-9]+)?(m|k|M|G|T|P|E|Ki|Mi|Gi|Ti|Pi|Ei)?$",
+          "description": "Resource quantity (node-manifest.md section 8.5): a decimal number with an optional suffix, e.g. 500m, 2, 256Mi, 4Gi."
+        },
+        "hugepages": {
+          "type": "string",
+          "pattern": "^[0-9]+(\\.[0-9]+)?(m|k|M|G|T|P|E|Ki|Mi|Gi|Ti|Pi|Ei)?$",
+          "description": "Resource quantity (node-manifest.md section 8.5): a decimal number with an optional suffix, e.g. 500m, 2, 256Mi, 4Gi."
+        }
+      },
+      "patternProperties": {
+        "^x-[a-z0-9]+-[A-Za-z0-9_.-]+$": {}
+      },
+      "additionalProperties": false,
+      "description": "Resource quantities (node-manifest.md section 8.5)."
+    },
+    "health": {
+      "type": "object",
+      "properties": {
+        "probes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/probe"
+          }
+        },
+        "metrics": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/metric"
+          }
+        },
+        "events": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/event"
+          }
+        }
+      },
+      "patternProperties": {
+        "^x-[a-z0-9]+-[A-Za-z0-9_.-]+$": {}
+      },
+      "additionalProperties": false,
+      "description": "Observability contract."
+    },
+    "probe": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "liveness",
+            "readiness",
+            "startup"
+          ]
+        },
+        "type": {
+          "type": "string",
+          "enum": [
+            "http",
+            "grpc",
+            "tcp",
+            "exec"
+          ]
+        },
+        "path": {
+          "type": "string",
+          "description": "HTTP path. Required for http probes; not used by other types."
+        },
+        "port": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535
+        },
+        "command": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Command and arguments. Required for exec probes."
+        },
+        "intervalSeconds": {
+          "type": "number",
+          "minimum": 0
+        },
+        "timeoutSeconds": {
+          "type": "number",
+          "minimum": 0
+        },
+        "failureThreshold": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "description": {
+          "type": "string",
+          "description": "What the probe checks and what a pass means."
+        }
+      },
+      "patternProperties": {
+        "^x-[a-z0-9]+-[A-Za-z0-9_.-]+$": {}
+      },
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "type"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "http"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "path",
+              "port"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "enum": [
+                  "grpc",
+                  "tcp"
+                ]
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "port"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "exec"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "command"
+            ]
+          }
+        }
+      ]
+    },
+    "metric": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]*$"
+        },
+        "displayName": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "enum": [
+            "counter",
+            "gauge",
+            "histogram",
+            "summary"
+          ]
+        },
+        "unit": {
+          "type": "string"
+        },
+        "source": {
+          "type": "object",
+          "properties": {
+            "transport": {
+              "type": "string",
+              "description": "How a runtime fetches the metric.",
+              "enum": [
+                "prometheus",
+                "json-field"
+              ]
+            },
+            "locator": {
+              "type": "string",
+              "description": "Transport-specific locator: a Prometheus metric name; '<METHOD> <path> <dotted.field>' or '<path>#<json-pointer>' for json-field."
+            }
+          },
+          "patternProperties": {
+            "^x-[a-z0-9]+-[A-Za-z0-9_.-]+$": {}
+          },
+          "additionalProperties": false,
+          "required": [
+            "transport"
+          ],
+          "description": "Metric source. Absent means Prometheus with the metric id as the metric name."
+        }
+      },
+      "patternProperties": {
+        "^x-[a-z0-9]+-[A-Za-z0-9_.-]+$": {}
+      },
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "type"
+      ]
+    },
+    "event": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]*$"
+        },
+        "severity": {
+          "type": "string",
+          "enum": [
+            "info",
+            "warning",
+            "critical"
+          ]
+        },
+        "description": {
+          "type": "string"
+        }
+      },
+      "patternProperties": {
+        "^x-[a-z0-9]+-[A-Za-z0-9_.-]+$": {}
+      },
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "severity"
+      ]
+    },
+    "integrations": {
+      "type": "object",
+      "description": "Compatibility declarations. mxl and nmos are required: every node reads or writes MXL flows, and a platform takes every node live over NMOS (node-manifest.md sections 3 and 6). standards and vendorRest are the only other named blocks. Any other integration (a GStreamer, DPDK or vendor-SDK note) is a vendor extension named x-<vendor>-<key>. The objects whose shape belongs to another specification stay open by design: media.flowDefinition (IS-04 Flow), resources.crm (JT-DMF CRM), configParam.items (JSON Schema), nmos.is12.controlBlocks (IS-12), examples[].config.",
+      "properties": {
+        "mxl": {
+          "$ref": "#/$defs/mxlIntegration"
+        },
+        "nmos": {
+          "$ref": "#/$defs/nmosIntegration"
+        },
+        "standards": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Standards the node implements at its edges, e.g. 'SMPTE ST 2110-30'."
+        },
+        "vendorRest": {
+          "type": "object",
+          "description": "The node's own REST control API: base path and OpenAPI document. Part of the operator surface (node-manifest.md section 8.0). Open by design.",
+          "additionalProperties": true
+        }
+      },
+      "additionalProperties": false,
+      "patternProperties": {
+        "^x-[a-z0-9]+-[A-Za-z0-9_.-]+$": {}
+      },
+      "required": [
+        "mxl",
+        "nmos"
+      ]
+    },
+    "mxlIntegration": {
+      "type": "object",
+      "properties": {
+        "supported": {
+          "type": "boolean",
+          "default": true,
+          "const": true,
+          "description": "Whether the node speaks MXL. Every node reads or writes MXL flows, so the value is true or absent. A function that does not read or write MXL flows is not a node under this specification."
+        },
+        "version": {
+          "type": "string",
+          "description": "Semver range of the MXL SDK the node is built against. This draft targets 1.1.0; the Flow API is unchanged across 1.x.",
+          "default": ">=1.1.0 <2.0.0"
+        },
+        "role": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "reader",
+              "writer"
+            ]
+          },
+          "description": "Whether the node reads flows, writes flows, or both.",
+          "minItems": 1,
+          "maxItems": 2,
+          "uniqueItems": true
+        },
+        "flowTypes": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "video",
+              "audio",
+              "ancillary",
+              "data",
+              "event"
+            ]
+          },
+          "description": "Flow types the node reads or writes.",
+          "uniqueItems": true
+        },
+        "capabilities": {
+          "type": "object",
+          "properties": {
+            "fabrics": {
+              "type": "boolean",
+              "description": "Reads or writes flows replicated across hosts by mxl-fabrics (MXL 1.1)."
+            },
+            "syncGroups": {
+              "type": "boolean",
+              "description": "Uses Flow Synchronization Groups (MXL 1.1)."
+            },
+            "eventFlows": {
+              "type": "boolean",
+              "description": "Reads or writes event flows (MXL 1.2; reserved until released)."
+            }
+          },
+          "patternProperties": {
+            "^x-[a-z0-9]+-[A-Za-z0-9_.-]+$": {}
+          },
+          "additionalProperties": false,
+          "description": "MXL features used, distinguished by minor version without ABI breaks."
+        },
+        "domain": {
+          "type": "object",
+          "properties": {
+            "env": {
+              "type": "string",
+              "description": "Environment variable through which the runtime hands the node its MXL Domain path. The node MUST NOT assume a path.",
+              "default": "MXL_DOMAIN"
+            }
+          },
+          "patternProperties": {
+            "^x-[a-z0-9]+-[A-Za-z0-9_.-]+$": {}
+          },
+          "additionalProperties": false,
+          "description": "How the node receives its Domain. The Domain is runtime-provided and dual-identified: a path for the SDK, and a UUID for NMOS, which the node reads from domain_def.json in the Domain. Flow ids are runtime-assigned, over IS-05 and by no other route: the node reads the flow whose id is staged on a Receiver and writes under the id staged on a Sender, choosing an id itself only when `auto` is staged on that Sender. It never deletes or recreates a flow it was given."
+        },
+        "fabrics": {
+          "type": "object",
+          "properties": {
+            "role": {
+              "type": "string",
+              "enum": [
+                "initiator",
+                "target",
+                "both"
+              ]
+            },
+            "providers": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "tcp",
+                  "verbs",
+                  "efa",
+                  "shm"
+                ]
+              },
+              "uniqueItems": true
+            },
+            "linuxCapabilities": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Linux capabilities the container needs, e.g. IPC_LOCK, SYS_RESOURCE.",
+              "uniqueItems": true
+            }
+          },
+          "patternProperties": {
+            "^x-[a-z0-9]+-[A-Za-z0-9_.-]+$": {}
+          },
+          "additionalProperties": false,
+          "description": "Cross-host replication needs. Target-information exchange is a runtime concern."
+        }
+      },
+      "patternProperties": {
+        "^x-[a-z0-9]+-[A-Za-z0-9_.-]+$": {}
+      },
+      "additionalProperties": false,
+      "required": [
+        "role",
+        "flowTypes"
+      ],
+      "description": "MXL integration (normative)."
+    },
+    "nmosIntegration": {
+      "type": "object",
+      "required": [
+        "endpoint"
+      ],
+      "properties": {
+        "endpoint": {
+          "type": "object",
+          "description": "Where the node serves its NMOS APIs. A container of the node serves HTTP at this port, to the platform: the IS-04 Node API under /x-nmos/node/ and the IS-05 Connection API under /x-nmos/connection/. The paths are NMOS's own, so the block has none. The port MAY be the port of spec.settingsEndpoint (node-manifest.md section 6).",
+          "required": [
+            "port"
+          ],
+          "properties": {
+            "port": {
+              "type": "integer",
+              "description": "The port the Node API and the Connection API are served on.",
+              "minimum": 1,
+              "maximum": 65535
+            },
+            "container": {
+              "type": "string",
+              "description": "The id of the spec.provisioning.sidecars[] entry that serves the APIs. Absent: the main container serves them.",
+              "pattern": "^[a-z][a-z0-9-]*$"
+            }
+          },
+          "patternProperties": {
+            "^x-[a-z0-9]+-[A-Za-z0-9_.-]+$": {}
+          },
+          "additionalProperties": false
+        },
+        "is04": {
+          "type": "object",
+          "properties": {
+            "version": {
+              "type": "string",
+              "description": "IS-04 version range the node implements. BCP-007-03 requires v1.3 or higher.",
+              "default": ">=1.3"
+            }
+          },
+          "patternProperties": {
+            "^x-[a-z0-9]+-[A-Za-z0-9_.-]+$": {}
+          },
+          "additionalProperties": false
+        },
+        "is05": {
+          "type": "object",
+          "properties": {
+            "version": {
+              "type": "string",
+              "description": "IS-05 version range the node implements. BCP-007-03 requires v1.2 or higher.",
+              "default": ">=1.2"
+            }
+          },
+          "patternProperties": {
+            "^x-[a-z0-9]+-[A-Za-z0-9_.-]+$": {}
+          },
+          "additionalProperties": false
+        },
+        "is07": {
+          "type": "object",
+          "description": "IS-07 Event and Tally. Present only when the node supports it.",
+          "required": [
+            "version"
+          ],
+          "properties": {
+            "version": {
+              "type": "string",
+              "description": "IS-07 version range, e.g. '>=1.0'."
+            }
+          },
+          "patternProperties": {
+            "^x-[a-z0-9]+-[A-Za-z0-9_.-]+$": {}
+          },
+          "additionalProperties": false
+        },
+        "is08": {
+          "type": "object",
+          "description": "IS-08 Audio Channel Mapping. Present only when the node supports it.",
+          "required": [
+            "version"
+          ],
+          "properties": {
+            "version": {
+              "type": "string",
+              "description": "IS-08 version range, e.g. '>=1.0'."
+            }
+          },
+          "patternProperties": {
+            "^x-[a-z0-9]+-[A-Za-z0-9_.-]+$": {}
+          },
+          "additionalProperties": false
+        },
+        "is11": {
+          "type": "object",
+          "description": "IS-11 Stream Compatibility Management. Present only when the node supports it.",
+          "required": [
+            "version"
+          ],
+          "properties": {
+            "version": {
+              "type": "string",
+              "description": "IS-11 version range, e.g. '>=1.0'."
+            }
+          },
+          "patternProperties": {
+            "^x-[a-z0-9]+-[A-Za-z0-9_.-]+$": {}
+          },
+          "additionalProperties": false
+        },
+        "is12": {
+          "type": "object",
+          "properties": {
+            "supported": {
+              "type": "boolean",
+              "default": false,
+              "description": "The node exposes an IS-12 control endpoint."
+            },
+            "controlBlocks": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": ["role"],
+                "properties": {
+                  "role": {
+                    "type": "string",
+                    "description": "Role path of the object, dotted, below the root block; the root's own role is not written (e.g. 'switcher.me1'). The object is addressed by it. Stable across versions of the node and unique within the manifest.",
+                    "pattern": "^[A-Za-z0-9_-]+(\\.[A-Za-z0-9_-]+)*$"
+                  },
+                  "classId": {
+                    "type": "string",
+                    "description": "MS-05-02 class id of the object, dotted (e.g. '1.2.1').",
+                    "pattern": "^[0-9]+(\\.[0-9]+)*$"
+                  },
+                  "properties": {
+                    "type": "array",
+                    "description": "Properties of the object.",
+                    "items": {
+                      "type": "object",
+                      "required": ["name"],
+                      "properties": {
+                        "name": {
+                          "type": "string",
+                          "description": "MS-05-02 property name.",
+                          "minLength": 1
+                        },
+                        "bindsConfig": {
+                          "type": "string",
+                          "description": "The spec.config[].id this property is bound to: the property and the setting are one value, so writing one is writing the other.",
+                          "pattern": "^[a-z][a-z0-9_]*$"
+                        }
+                      },
+                      "additionalProperties": true
+                    }
+                  }
+                },
+                "additionalProperties": true
+              },
+              "description": "The objects of the node's own control API that its IS-12 control model exposes, one entry per object, addressed by role path. role, classId and properties[].name / bindsConfig are defined here; every other key is IS-12's or the publisher's."
+            }
+          },
+          "patternProperties": {
+            "^x-[a-z0-9]+-[A-Za-z0-9_.-]+$": {}
+          },
+          "additionalProperties": false
+        },
+        "bcp008": {
+          "type": "object",
+          "description": "The BCP-008 status monitors the node implements.",
+          "properties": {
+            "receiver": {
+              "type": "boolean",
+              "description": "Implements the BCP-008-01 receiver status monitor.",
+              "default": false
+            },
+            "sender": {
+              "type": "boolean",
+              "description": "Implements the BCP-008-02 sender status monitor.",
+              "default": false
+            }
+          },
+          "patternProperties": {
+            "^x-[a-z0-9]+-[A-Za-z0-9_.-]+$": {}
+          },
+          "additionalProperties": false
+        }
+      },
+      "patternProperties": {
+        "^x-[a-z0-9]+-[A-Za-z0-9_.-]+$": {}
+      },
+      "additionalProperties": false,
+      "description": "NMOS integration (normative): how every node goes live. The node serves the IS-04 Node API (v1.3 or higher) and the IS-05 Connection API (v1.2 or higher) at endpoint.port and implements AMWA BCP-007-03, NMOS Support for MXL: a Source, a Flow and a Sender for each flow it writes and a Receiver for each flow it reads, on the transport urn:x-nmos:transport:mxl, with the IS-05 transport parameters mxl_domain_id and mxl_flow_id and BCP-004-01 Receiver Capabilities on every Receiver. Each such Sender and Receiver carries the BCP-002-01 group hint urn:x-nmos:tag:grouphint/v1.0, whose first value is <group name>:<role in group>: the role is the id of the manifest port the flow belongs to, or the member id for a port family, and a platform matches each Sender and Receiver to its port by that role. The platform pushes the settings, stages the Domain id and the flow id on each Sender and Receiver and activates it; the node reads or writes a flow only while that Receiver or Sender is active (node-manifest.md section 6)."
+    },
+    "lifecycle": {
+      "type": "object",
+      "properties": {
+        "startup": {
+          "type": "object",
+          "properties": {
+            "typicalSeconds": {
+              "type": "number",
+              "minimum": 0
+            },
+            "maxSeconds": {
+              "type": "number",
+              "minimum": 0
+            },
+            "readinessSignal": {
+              "type": "string"
+            },
+            "requires": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "uniqueItems": true
+            }
+          },
+          "patternProperties": {
+            "^x-[a-z0-9]+-[A-Za-z0-9_.-]+$": {}
+          },
+          "additionalProperties": false
+        },
+        "shutdown": {
+          "type": "object",
+          "properties": {
+            "graceful": {
+              "type": "boolean"
+            },
+            "typicalSeconds": {
+              "type": "number",
+              "minimum": 0
+            },
+            "signal": {
+              "type": "string",
+              "enum": [
+                "SIGTERM",
+                "SIGINT",
+                "SIGQUIT",
+                "SIGHUP"
+              ],
+              "default": "SIGTERM"
+            }
+          },
+          "patternProperties": {
+            "^x-[a-z0-9]+-[A-Za-z0-9_.-]+$": {}
+          },
+          "additionalProperties": false
+        }
+      },
+      "patternProperties": {
+        "^x-[a-z0-9]+-[A-Za-z0-9_.-]+$": {}
+      },
+      "additionalProperties": false,
+      "description": "Startup and shutdown characteristics."
+    },
+    "license": {
+      "type": "object",
+      "properties": {
+        "entitlement": {
+          "$ref": "#/$defs/entitlement"
+        },
+        "issuer": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string"
+            },
+            "url": {
+              "type": "string",
+              "format": "uri"
+            },
+            "contact": {
+              "type": "string"
+            }
+          },
+          "patternProperties": {
+            "^x-[a-z0-9]+-[A-Za-z0-9_.-]+$": {}
+          },
+          "additionalProperties": false
+        },
+        "display": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string"
+            },
+            "url": {
+              "type": "string",
+              "format": "uri"
+            },
+            "termsSummary": {
+              "type": "string"
+            },
+            "trial": {
+              "type": "object",
+              "properties": {
+                "available": {
+                  "type": "boolean"
+                },
+                "url": {
+                  "type": "string",
+                  "format": "uri"
+                }
+              },
+              "patternProperties": {
+                "^x-[a-z0-9]+-[A-Za-z0-9_.-]+$": {}
+              },
+              "additionalProperties": false
+            }
+          },
+          "patternProperties": {
+            "^x-[a-z0-9]+-[A-Za-z0-9_.-]+$": {}
+          },
+          "additionalProperties": false
+        }
+      },
+      "patternProperties": {
+        "^x-[a-z0-9]+-[A-Za-z0-9_.-]+$": {}
+      },
+      "additionalProperties": false,
+      "required": [
+        "entitlement"
+      ],
+      "description": "Runtime entitlement, in IAMT Dynamic Software Licensing vocabulary. Declarative: a registry displays it and gates acquisition; it never issues leases or enforces policy. When spec.license is absent the node has no runtime entitlement (model: none)."
+    },
+    "entitlement": {
+      "type": "object",
+      "properties": {
+        "model": {
+          "type": "string",
+          "description": "'none': no runtime entitlement. 'byol': the operator supplies a vendor licence secret, which the chain file names (spec.secrets[]). 'dsl': the node obtains a lease from a licence server (licensing-profile.md section 8.3); dsl.controlPlane names the publisher's default.",
+          "enum": [
+            "none",
+            "byol",
+            "dsl"
+          ]
+        },
+        "onMissingLicense": {
+          "type": "string",
+          "description": "What the node does while it holds no valid entitlement (DSL vocabulary). 'STOP': it processes no media until it is licensed. 'DEGRADE': it runs in a node-defined reduced mode.",
+          "enum": [
+            "STOP",
+            "DEGRADE"
+          ],
+          "default": "STOP"
+        },
+        "byol": {
+          "type": "object",
+          "properties": {
+            "secretRef": {
+              "type": "object",
+              "properties": {
+                "format": {
+                  "type": "string",
+                  "enum": [
+                    "opaque",
+                    "jwt",
+                    "json",
+                    "x509"
+                  ],
+                  "default": "opaque",
+                  "description": "The format of the licence secret, which is how the runtime presents it to the node."
+                },
+                "envVar": {
+                  "type": "string",
+                  "default": "AIRCHAIN_LICENSE",
+                  "description": "The environment variable the runtime injects the secret under."
+                }
+              },
+              "patternProperties": {
+                "^x-[a-z0-9]+-[A-Za-z0-9_.-]+$": {}
+              },
+              "additionalProperties": false,
+              "description": "The licence secret the node needs: its format and how it is presented. Where the secret is kept is not a manifest concern: the chain file's spec.secrets[] names it, and the platform keeps the value."
+            }
+          },
+          "patternProperties": {
+            "^x-[a-z0-9]+-[A-Za-z0-9_.-]+$": {}
+          },
+          "additionalProperties": false,
+          "description": "BYOL details. The node needs a licence secret; the chain file names it, and the platform keeps the value."
+        },
+        "dsl": {
+          "type": "object",
+          "properties": {
+            "controlPlane": {
+              "type": "string",
+              "description": "Base URL of the publisher's default licence server. A facility policy may name another (licensing-profile.md section 8.3).",
+              "format": "uri"
+            },
+            "app": {
+              "type": "string",
+              "description": "DSL application identifier."
+            },
+            "allowedModalities": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "time",
+                  "process",
+                  "outcome",
+                  "credit",
+                  "perpetual"
+                ]
+              },
+              "uniqueItems": true
+            },
+            "dimensions": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "maxQuantity": {
+                    "type": "number",
+                    "minimum": 0
+                  }
+                },
+                "patternProperties": {
+                  "^x-[a-z0-9]+-[A-Za-z0-9_.-]+$": {}
+                },
+                "additionalProperties": false,
+                "required": [
+                  "name"
+                ]
+              }
+            },
+            "defaultPolicy": {
+              "type": "object",
+              "properties": {
+                "renewBeforeSeconds": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "offlineGraceSeconds": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "onGraceExhausted": {
+                  "type": "string",
+                  "enum": [
+                    "DRAIN",
+                    "DEGRADE",
+                    "STOP"
+                  ]
+                }
+              },
+              "patternProperties": {
+                "^x-[a-z0-9]+-[A-Za-z0-9_.-]+$": {}
+              },
+              "additionalProperties": false
+            }
+          },
+          "patternProperties": {
+            "^x-[a-z0-9]+-[A-Za-z0-9_.-]+$": {}
+          },
+          "additionalProperties": false,
+          "required": [
+            "controlPlane",
+            "app"
+          ]
+        }
+      },
+      "patternProperties": {
+        "^x-[a-z0-9]+-[A-Za-z0-9_.-]+$": {}
+      },
+      "additionalProperties": false,
+      "required": [
+        "model"
+      ],
+      "description": "Entitlement declaration.",
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "model": {
+                "const": "dsl"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "dsl"
+            ]
+          }
+        }
+      ]
+    },
+    "ui": {
+      "type": "object",
+      "properties": {
+        "displayName": {
+          "type": "string"
+        },
+        "shortDescription": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "longDescription": {
+          "type": "string"
+        },
+        "icon": {
+          "type": "string"
+        },
+        "categories": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "tags": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "color": {
+          "type": "string",
+          "pattern": "^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$"
+        },
+        "badge": {
+          "type": "string",
+          "enum": [
+            "vendor",
+            "community",
+            "certified",
+            "beta",
+            "deprecated"
+          ]
+        },
+        "config": {
+          "type": "object",
+          "properties": {
+            "schemaRef": {
+              "type": "string"
+            },
+            "layout": {
+              "type": "object",
+              "properties": {
+                "groups": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string"
+                      },
+                      "title": {
+                        "type": "string"
+                      },
+                      "fields": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "collapsed": {
+                        "type": "boolean",
+                        "default": false
+                      }
+                    },
+                    "patternProperties": {
+                      "^x-[a-z0-9]+-[A-Za-z0-9_.-]+$": {}
+                    },
+                    "additionalProperties": false,
+                    "required": [
+                      "id",
+                      "fields"
+                    ]
+                  }
+                }
+              },
+              "patternProperties": {
+                "^x-[a-z0-9]+-[A-Za-z0-9_.-]+$": {}
+              },
+              "additionalProperties": false
+            }
+          },
+          "patternProperties": {
+            "^x-[a-z0-9]+-[A-Za-z0-9_.-]+$": {}
+          },
+          "additionalProperties": false
+        }
+      },
+      "patternProperties": {
+        "^x-[a-z0-9]+-[A-Za-z0-9_.-]+$": {}
+      },
+      "additionalProperties": false,
+      "description": "UI hints for registries and editors."
+    },
+    "action": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_-]*$"
+        },
+        "displayName": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "icon": {
+          "type": "string"
+        },
+        "confirm": {
+          "type": "boolean",
+          "default": false
+        },
+        "confirmMessage": {
+          "type": "string"
+        },
+        "idempotent": {
+          "type": "boolean",
+          "default": false
+        },
+        "input": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/configParam"
+          }
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string"
+            },
+            "schema": {
+              "type": "string",
+              "format": "uri-reference"
+            }
+          },
+          "patternProperties": {
+            "^x-[a-z0-9]+-[A-Za-z0-9_.-]+$": {}
+          },
+          "additionalProperties": false
+        },
+        "rateLimit": {
+          "type": "object",
+          "properties": {
+            "perSeconds": {
+              "type": "number",
+              "minimum": 0
+            }
+          },
+          "patternProperties": {
+            "^x-[a-z0-9]+-[A-Za-z0-9_.-]+$": {}
+          },
+          "additionalProperties": false
+        }
+      },
+      "patternProperties": {
+        "^x-[a-z0-9]+-[A-Za-z0-9_.-]+$": {}
+      },
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "displayName"
+      ],
+      "description": "A declarative node action. The dispatch protocol is out of scope."
+    },
+    "preview": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "default": true
+        },
+        "transport": {
+          "type": "string",
+          "enum": [
+            "mjpeg",
+            "hls",
+            "webrtc",
+            "moqt",
+            "custom"
+          ]
+        },
+        "endpoint": {
+          "type": "string",
+          "description": "URL template with ${runtime.host}, ${runtime.preview_port}, ${instance.id}, ${config.<id>} placeholders."
+        },
+        "authHint": {
+          "type": "string",
+          "enum": [
+            "none",
+            "bearer",
+            "basic",
+            "mtls",
+            "query-token"
+          ],
+          "default": "none"
+        },
+        "constraints": {
+          "type": "object",
+          "properties": {
+            "maxWidth": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "maxHeight": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "maxFps": {
+              "type": "number",
+              "minimum": 0
+            }
+          },
+          "patternProperties": {
+            "^x-[a-z0-9]+-[A-Za-z0-9_.-]+$": {}
+          },
+          "additionalProperties": false
+        },
+        "audio": {
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "default": false
+            }
+          },
+          "patternProperties": {
+            "^x-[a-z0-9]+-[A-Za-z0-9_.-]+$": {}
+          },
+          "additionalProperties": false
+        },
+        "fallback": {
+          "type": "object",
+          "properties": {
+            "poster": {
+              "type": "string"
+            }
+          },
+          "patternProperties": {
+            "^x-[a-z0-9]+-[A-Za-z0-9_.-]+$": {}
+          },
+          "additionalProperties": false
+        }
+      },
+      "patternProperties": {
+        "^x-[a-z0-9]+-[A-Za-z0-9_.-]+$": {}
+      },
+      "additionalProperties": false,
+      "required": [
+        "transport",
+        "endpoint"
+      ],
+      "description": "Inline preview stream declaration: the node's own preview. Part of the operator surface (node-manifest.md section 8.0)."
+    },
+    "operatorSurface": {
+      "type": "object",
+      "description": "The operator surface: what an operator uses to control the node while it runs. This block declares its GUI. The API side has no field of its own: it is spec.actions[], the settings that apply live, integrations.nmos.is12 and integrations.vendorRest (node-manifest.md sections 8.0 and 8.3).",
+      "properties": {
+        "gui": {
+          "$ref": "#/$defs/operatorSurfaceGui"
+        }
+      },
+      "patternProperties": {
+        "^x-[a-z0-9]+-[A-Za-z0-9_.-]+$": {}
+      },
+      "additionalProperties": false
+    },
+    "operatorSurfaceGui": {
+      "type": "object",
+      "description": "A web application that a container of the node serves over HTTP at this port and path, for operating the node while it runs. It MUST work when a platform serves it under a path prefix behind a reverse proxy, so it uses relative URLs. The node does not authenticate operators and is not told who they are; the platform decides who reaches the GUI and keeps the record. Everything it can change that is also a spec.config setting MUST stay consistent with that setting, and shows in GET on the settings endpoint.",
+      "required": [
+        "port"
+      ],
+      "properties": {
+        "port": {
+          "type": "integer",
+          "description": "The port the GUI is served on.",
+          "minimum": 1,
+          "maximum": 65535
+        },
+        "path": {
+          "type": "string",
+          "description": "The path the GUI is served at.",
+          "pattern": "^/",
+          "default": "/"
+        },
+        "container": {
+          "type": "string",
+          "description": "The id of the spec.provisioning.sidecars[] entry that serves the GUI. Absent: the main container serves it.",
+          "pattern": "^[a-z][a-z0-9-]*$"
+        },
+        "description": {
+          "type": "string",
+          "description": "What the GUI is for, in operator terms."
+        }
+      },
+      "patternProperties": {
+        "^x-[a-z0-9]+-[A-Za-z0-9_.-]+$": {}
+      },
+      "additionalProperties": false
+    },
+    "externalService": {
+      "type": "object",
+      "description": "A service outside the runtime that the node calls at run time. Declared so an operator sees, before deploying, which services receive data from the node, what they receive and on what terms. A credential for the service is a secret-ref config parameter, which a chain file sets to the name of a secret; it is never part of the manifest.",
+      "required": [
+        "kind",
+        "endpoint",
+        "purpose",
+        "dataSent"
+      ],
+      "properties": {
+        "kind": {
+          "type": "string",
+          "description": "'ai-model': a hosted model or AI service (an LLM, a VLM, a speech, vision or translation API). 'license': a licence or activation server the node calls itself. 'telemetry': a usage, metrics or crash-report collector. 'storage': an object store or file service. 'other': anything else.",
+          "enum": [
+            "ai-model",
+            "license",
+            "telemetry",
+            "storage",
+            "other"
+          ]
+        },
+        "name": {
+          "type": "string",
+          "description": "The service, or for ai-model the model, as the provider names it. Required for ai-model."
+        },
+        "provider": {
+          "type": "string",
+          "description": "Who runs the service. Required for ai-model."
+        },
+        "endpoint": {
+          "type": "string",
+          "description": "Where the calls go, described for an operator: the service, and the region or deployment when it is fixed. Operator-configurable endpoints say so and name the config parameter."
+        },
+        "terms_url": {
+          "type": "string",
+          "format": "uri-reference",
+          "description": "The licence or service terms that govern the calls. Required for ai-model."
+        },
+        "purpose": {
+          "type": "string",
+          "description": "What the node uses the service for."
+        },
+        "dataSent": {
+          "type": "string",
+          "description": "What leaves the node on each call: feature data, stills, audio, text, usage counts. 'Nothing beyond the request itself' is a valid answer."
+        }
+      },
+      "patternProperties": {
+        "^x-[a-z0-9]+-[A-Za-z0-9_.-]+$": {}
+      },
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "required": [
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "const": "ai-model"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "name",
+              "provider",
+              "terms_url"
+            ]
+          }
+        }
+      ]
+    },
+    "example": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "config": {
+          "type": "object",
+          "additionalProperties": true
+        }
+      },
+      "patternProperties": {
+        "^x-[a-z0-9]+-[A-Za-z0-9_.-]+$": {}
+      },
+      "additionalProperties": false,
+      "required": [
+        "name"
+      ]
+    },
+    "versionRange": {
+      "type": "string",
+      "pattern": "^(>=|<=|>|<|=)?[0-9]+(\\.[0-9]+){0,2}( (>=|<=|>|<)[0-9]+(\\.[0-9]+){0,2})?$",
+      "description": "A numeric version or range: a version (13.0), one comparator (>=13.0) or a lower and upper bound separated by a space (>=13.0 <14.0). Components are compared numerically."
+    },
+    "acceleratorApi": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^([a-z][a-z0-9-]*|x-[a-z0-9]+-[a-z0-9-]+)$",
+          "description": "The accelerator API the node calls. Well-known values: cuda, nvenc, nvdec, nvjpeg, tensorrt, vulkan, opencl, rocm, hip, level-zero, oneapi, vaapi, vdpau, metal. Vendor values use x-<vendor>-<api>."
+        },
+        "version": {
+          "$ref": "#/$defs/versionRange",
+          "description": "The API versions the host must support. For cuda: the CUDA version the host driver must support, i.e. the CUDA runtime the image is built against (>=13.0). For a video SDK such as nvenc: the SDK API version (>=12.1)."
+        },
+        "computeCapability": {
+          "$ref": "#/$defs/versionRange",
+          "description": "cuda only. The CUDA compute capabilities the image's kernels run on (>=7.5). Follows the architectures the code was compiled for, including PTX that the driver can JIT for newer devices."
+        }
+      },
+      "patternProperties": {
+        "^x-[a-z0-9]+-[A-Za-z0-9_.-]+$": {}
+      },
+      "additionalProperties": false,
+      "required": [
+        "name"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "required": [
+              "computeCapability"
+            ]
+          },
+          "then": {
+            "properties": {
+              "name": {
+                "const": "cuda"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "accelerator": {
+      "type": "object",
+      "description": "One class of accelerator device the node uses. Device count is resources.requests.gpu (default 1 when an accelerator is required).",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "gpu",
+            "npu",
+            "dpu",
+            "fpga"
+          ],
+          "description": "Device class."
+        },
+        "use": {
+          "type": "string",
+          "enum": [
+            "required",
+            "optional"
+          ],
+          "description": "required: the node cannot start without the device; spec.requires MUST then list the kind. optional: the node runs without it and uses it when the runtime provides one (hardware decode, say); a runtime MAY prefer placing the node where the device exists."
+        },
+        "vendor": {
+          "type": "string",
+          "pattern": "^(nvidia|amd|intel|apple|any|x-[a-z0-9]+-[a-z0-9-]+)$",
+          "default": "any",
+          "description": "Device vendor the APIs tie the node to. any when the node is vendor-neutral (Vulkan, OpenCL)."
+        },
+        "driver": {
+          "$ref": "#/$defs/versionRange",
+          "description": "Host driver versions in the vendor's own numbering (NVIDIA: >=580). Optional: for cuda the runtime can derive the minimum driver from the cuda version using the vendor's compatibility table."
+        },
+        "memory": {
+          "type": "string",
+          "pattern": "^[0-9]+(\\.[0-9]+)?(m|k|M|G|T|P|E|Ki|Mi|Gi|Ti|Pi|Ei)?$",
+          "description": "Minimum device memory per device, as a resource quantity (8Gi)."
+        },
+        "apis": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/acceleratorApi"
+          },
+          "minItems": 1,
+          "description": "APIs the node calls on the device, each with its version requirements."
+        }
+      },
+      "patternProperties": {
+        "^x-[a-z0-9]+-[A-Za-z0-9_.-]+$": {}
+      },
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "use"
+      ]
+    }
+  }
+}

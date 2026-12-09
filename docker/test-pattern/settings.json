@@ -1,0 +1,53 @@
+{
+  "source": "catalog/example/test-pattern.manifest.airchain.yaml",
+  "ref": "example/test-pattern",
+  "name": "test-pattern",
+  "settingsEndpoint": {
+    "port": 8080,
+    "path": "/settings"
+  },
+  "nmosEndpoint": {
+    "port": 3212
+  },
+  "config": [
+    {
+      "id": "width",
+      "type": "integer",
+      "default": 1920,
+      "range": [
+        320,
+        3840
+      ]
+    },
+    {
+      "id": "height",
+      "type": "integer",
+      "default": 1080,
+      "range": [
+        240,
+        2160
+      ]
+    },
+    {
+      "id": "frame_rate",
+      "type": "enum",
+      "default": 29.97,
+      "values": [
+        29.97,
+        59.94,
+        25,
+        50,
+        24
+      ]
+    },
+    {
+      "id": "pattern",
+      "type": "integer",
+      "default": 0,
+      "range": [
+        0,
+        25
+      ]
+    }
+  ]
+}

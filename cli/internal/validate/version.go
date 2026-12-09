@@ -2,17 +2,70 @@ package validate
 
 import (
 	"fmt"
-	"os"
-	"path/filepath"
+	"strings"
 )
 
 // ManifestVersion is the only metadata.manifestVersion the draft spec
 // defines. The schema's manifestVersion is const "0.1".
 const ManifestVersion = "0.1"
 
-// SchemaRelPath is where the Node Manifest schema lives relative to the
-// airchain repo root. Callers may override it via Options.SchemaPath.
-const SchemaRelPath = "docs/spec/node-manifest.schema.json"
+// The three document kinds: a node manifest, an airchain file (a chain
+// file) and a sub-chain document.
+const (
+	KindNode     = "Node"
+	KindAirchain = "Airchain"
+	KindSubchain = "Subchain"
+)
+
+// Published reports whether a registry publishes documents of kind: a
+// node manifest, a sub-chain or an airchain (registry-api.md, "Graph
+// documents: sub-chains and airchains"). The registry commands (publish,
+// pull) take these three kinds and no other.
+func Published(kind string) bool {
+	return kind == KindNode || kind == KindSubchain || kind == KindAirchain
+}
+
+// airchainPublishMetadata lists the metadata fields a registry requires
+// on a published airchain. The chain schema leaves them optional,
+// because a file that is never published needs none of them.
+var airchainPublishMetadata = []string{"publisher", "version", "description"}
+
+// MissingPublishMetadata returns one Issue for each metadata field a
+// registry requires on a published document of this kind that the
+// document lacks and its schema does not require. Only an airchain has
+// such fields: metadata.publisher, version and description
+// (registry-api.md, "Graph documents: sub-chains and airchains"). A
+// field that is null, or an empty or blank string, is missing. decoded
+// is the tree validate.File returns in Result.Decoded.
+func MissingPublishMetadata(decoded any) []Issue {
+	top, _ := decoded.(map[string]any)
+	if kind, _ := top["kind"].(string); kind != KindAirchain {
+		return nil
+	}
+	meta, _ := top["metadata"].(map[string]any)
+	var out []Issue
+	for _, field := range airchainPublishMetadata {
+		v, present := meta[field]
+		if s, isString := v.(string); present && v != nil && (!isString || strings.TrimSpace(s) != "") {
+			continue
+		}
+		out = append(out, Issue{
+			Path:    "/metadata/" + field,
+			Message: fmt.Sprintf("a registry requires metadata.%s on a published airchain", field),
+		})
+	}
+	return out
+}
+
+// SchemaFiles maps each document kind to its schema file, by its name in
+// docs/spec and in the built-in copies (schemas.go). The chain and
+// sub-chain schemas $ref each other and the manifest schema, so all
+// three load together.
+var SchemaFiles = map[string]string{
+	KindAirchain: "airchain-spec.schema.json",
+	KindSubchain: "subchain.schema.json",
+	KindNode:     "node-manifest.schema.json",
+}
 
 // DeclaredManifestVersion reads metadata.manifestVersion from a decoded
 // manifest tree (the map[string]any form validate.File produces).
@@ -31,56 +84,4 @@ func DeclaredManifestVersion(decoded any) (string, error) {
 		return "", fmt.Errorf("metadata.manifestVersion must be the quoted string \"%s\" (got %v)", ManifestVersion, v)
 	}
 	return s, nil
-}
-
-// FindSchemaRoot walks up from start looking for a directory that holds
-// the Node Manifest schema at SchemaRelPath: the airchain repo root, or
-// a release artifact laid out the same way. Returns "" when none is
-// found within a few levels.
-func FindSchemaRoot(start string) string {
-	dir := start
-	if info, err := os.Stat(dir); err == nil && !info.IsDir() {
-		dir = filepath.Dir(dir)
-	}
-	// A relative start (`airchain validate ../foo.yaml`) must climb
-	// the real tree, not stop at "." after two filepath.Dir calls.
-	if abs, err := filepath.Abs(dir); err == nil {
-		dir = abs
-	}
-	for i := 0; i < 8; i++ {
-		if _, err := os.Stat(filepath.Join(dir, SchemaRelPath)); err == nil {
-			return dir
-		}
-		parent := filepath.Dir(dir)
-		if parent == dir {
-			break
-		}
-		dir = parent
-	}
-	return ""
-}
-
-// FindSchemaPath walks up from start and returns the path of the Node
-// Manifest schema, or "" when none is found.
-func FindSchemaPath(start string) string {
-	root := FindSchemaRoot(start)
-	if root == "" {
-		return ""
-	}
-	return filepath.Join(root, SchemaRelPath)
-}
-
-// findSchema returns the schema under the first schema root reachable
-// from any of the start directories (empty starts are skipped), so a
-// caller's working directory wins over the manifest's own location.
-func findSchema(starts ...string) string {
-	for _, start := range starts {
-		if start == "" {
-			continue
-		}
-		if p := FindSchemaPath(start); p != "" {
-			return p
-		}
-	}
-	return ""
 }

@@ -22,35 +22,38 @@ func newLoginCmd() *cobra.Command {
 
 	c := &cobra.Command{
 		Use:           "login",
-		Short:         "Authenticate against the airchain registry",
+		Short:         "Authenticate against a registry",
 		SilenceErrors: true,
 		Long: `Login persists a Personal Access Token (PAT) for the configured
 registry into ~/.config/airchain/credentials.toml (mode 0600), then
 validates the token by calling /v1/me.
 
-Default flow (PAT):
-  $ airchain login --registry https://airchain.live
+Create the token on the registry first (how you sign in to the
+registry's pages is the registry's choice), then:
+
+  $ airchain login --registry https://registry.example
   Personal access token: <pasted>
 
+Without --registry the CLI uses its configured default registry.
 The token is read from stdin when not piped via --token. The file is
-keyed by the registry hostname so you can be logged into multiple
-registries (prod + local docker compose) at once.
+keyed by the registry hostname so you can be logged into several
+registries (a public one, your own, a local docker compose) at once.
 
-Device-flow mode (--device-flow) is reserved per registry-api
-§3.2 — the spec describes only OAuth-via-GitHub for the website and
-PAT for programmatic clients, so device flow is not implemented. Run with --device-flow to see the placeholder.
+Device-flow mode (--device-flow) is reserved: the registry API
+(registry-api.md §3) defines PATs for programmatic clients and leaves
+interactive sign-in to each registry, so device flow is not
+implemented. Run with --device-flow to see the placeholder.
 
 Path resolution:
   1. $AIRCHAIN_CREDENTIALS (explicit override)
   2. $XDG_CONFIG_HOME/airchain/credentials.toml when set
-  3. ~/.config/airchain/credentials.toml (Linux + macOS when present)
-  4. ~/.airchain/credentials.toml (macOS fallback per spec §A.1)`,
+  3. ~/.config/airchain/credentials.toml otherwise`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if deviceFlow {
 				// Spec §3.2 only covers PAT. Device flow is a TODO until
 				// the registry actually exposes a device-code endpoint.
-				return NewExit(2, "device-flow login is not implemented (spec §3.2 covers OAuth + PAT only); use the default PAT flow")
+				return NewExit(2, "device-flow login is not implemented (registry-api §3 defines PATs for programmatic clients); use the default PAT flow")
 			}
 
 			out := cmd.OutOrStdout()
