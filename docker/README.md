@@ -268,7 +268,8 @@ On linux/arm64, at the pinned commits, the `builder` stage collects 8
 vcpkg ports in `libmxl.so` and `mxl-info` (vcpkg installs 5 more for the
 build alone) and 60 crates in `libgstmxl.so`; NvNmos's crate graph gives
 138 crates in `nvnmosd` or `libgstnmos.so`, 169 crates in all; and
-NvNmos's Conan graph has 25 host packages. Nine of those packages name
+NvNmos's Conan graph has 25 host packages (24 on linux/amd64). Nine of
+those packages name
 the LGPL or the GPL in their recipes: Avahi (LGPL-2.1-only), GLib,
 libdaemon and libmount (LGPL-2.1-or-later), libselinux, elfutils,
 xz_utils, D-Bus (AFL-2.1 OR GPL-2.0-or-later) and gdbm
@@ -334,7 +335,8 @@ builds the four images on GitHub-hosted runners, natively on linux/amd64
 (`ubuntu-24.04`) and linux/arm64 (`ubuntu-24.04-arm`). Each architecture
 is one job, which builds the four targets in sequence with one
 `docker-container` buildx builder, so the shared stages build once. The
-job then runs `check-image.sh` on each image, and
+job then runs `check-image.sh` on each image, prints the index's LGPL
+and GPL section to its log, and runs
 [`../examples/quickstart/check-quickstart.sh`](../examples/quickstart/check-quickstart.sh),
 which fails unless the flows go live and the recording grows and plays.
 
@@ -358,7 +360,9 @@ which fails unless the flows go live and the recording grows and plays.
 - Before the build it deletes the runner's preinstalled toolchains
   (Android, .NET, Haskell, Swift, Java and the tool cache), which the
   build does not use, and it prints `df -h` before and after the build.
-- Each job has a timeout of 240 minutes.
+- From an empty cache, the build step took 15 minutes on linux/amd64 and
+  29 minutes on linux/arm64, and the cache of each architecture is
+  about 1.3 GB. Each job has a timeout of 120 minutes.
 
 ## Multi-arch (linux/amd64 + linux/arm64)
 
@@ -437,8 +441,6 @@ curl -s http://127.0.0.1:3212/x-nmos/connection/v1.2/single/senders/<sender id>/
 
 ## Limits
 
-- The images are built and run on linux/arm64. The linux/amd64 build is
-  untested.
 - MXL's build compiles libmxl and its tools for x86-64-v3 on linux/amd64
   and for Armv8.5-A on linux/arm64. The images need a processor of at
   least that level.

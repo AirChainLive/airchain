@@ -42,8 +42,9 @@ jobs:
           - arch: arm64
             runner: ubuntu-24.04-arm
     runs-on: ${{ matrix.runner }}
-    # From an empty cache the C++ stages take well over an hour on 4 vCPUs.
-    timeout-minutes: 240
+    # From an empty cache the build takes about 15 minutes on amd64 and
+    # about 30 minutes on arm64.
+    timeout-minutes: 120
     env:
       PLATFORM: linux/${{ matrix.arch }}
       BUILDER: airchain-${{ matrix.arch }}
@@ -130,6 +131,13 @@ jobs:
           for target in $TARGETS; do
             bash docker/check-image.sh "airchain-$target:dev" "$target" || status=1
           done
+          # The four images share one licence tree; file-loop's index is
+          # the index of all of them.
+          echo "::group::LGPL and GPL components"
+          docker run --rm --entrypoint sed airchain-file-loop:dev -n \
+            '/^== Components under the LGPL or the GPL/,$p' \
+            /usr/share/licenses/THIRD-PARTY-NOTICES.txt || status=1
+          echo "::endgroup::"
           exit "$status"
 
       - name: Run the quickstart
