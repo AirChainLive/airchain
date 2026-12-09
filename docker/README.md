@@ -273,8 +273,9 @@ those packages name
 the LGPL or the GPL in their recipes: Avahi (LGPL-2.1-only), GLib,
 libdaemon and libmount (LGPL-2.1-or-later), libselinux, elfutils,
 xz_utils, D-Bus (AFL-2.1 OR GPL-2.0-or-later) and gdbm
-(GPL-3.0-or-later). The link map of `libnvnmos.so` shows which of them
-have object files in it, and the index states it for each one.
+(GPL-3.0-or-later). The link map of `libnvnmos.so` shows object files
+from Avahi and D-Bus and from none of the other seven, on both
+architectures, and the index states it for each one.
 
 Each Debian package in an image keeps its copyright file,
 `/usr/share/doc/<package>/copyright`: the dpkg configuration of the slim
