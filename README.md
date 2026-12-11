@@ -49,4 +49,4 @@ airchain/
 
 ## Contributing and governance
 
-This repository is licensed under the Apache License 2.0; see [LICENSE](LICENSE). Changes go through issues and pull requests. A governance charter (multi-vendor merge authority, semver with a deprecation window) is planned as part of the standardization track. Runtimes and registries are listed by their conformance statements, not by this repository.
+This repository is licensed under the Apache License 2.0; see [LICENSE](LICENSE). Changes go through issues and pull requests: see [CONTRIBUTING.md](CONTRIBUTING.md) for how, and the [Code of Conduct](CODE_OF_CONDUCT.md) that applies to everyone taking part. Report security issues privately, as described in [SECURITY.md](SECURITY.md). A governance charter (multi-vendor merge authority, semver with a deprecation window) is planned as part of the standardization track. Runtimes and registries are listed by their conformance statements, not by this repository.
