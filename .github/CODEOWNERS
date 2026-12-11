@@ -1,0 +1,7 @@
+# Every change to main needs approval from a code owner (enforced by the
+# "Protect main" ruleset). As maintainers join, list them here, or give
+# areas their own owners, e.g.:
+#   /docs/spec/  @AirChainLive/spec-editors
+#   /cli/        @AirChainLive/cli-maintainers
+
+*  @n8o

@@ -1,0 +1,45 @@
+name: Spec change proposal
+description: Propose a change to the node manifest, the airchain file format, the registry API or the media types.
+labels: [spec]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Normative changes to the spec start as an issue so the design can be agreed before anyone writes the PR.
+        Airchain adopts the ecosystem's contracts (MXL, DMF RA v2, AMWA media types, BCP-007-03, the CRM manifest, IAMT DSL) verbatim and adds only what nobody defines; please say how your proposal fits.
+  - type: dropdown
+    id: document
+    attributes:
+      label: Document
+      multiple: true
+      options:
+        - Node manifest (docs/spec/node-manifest.md / schema)
+        - Airchain file (docs/spec/airchain-spec.md / schema)
+        - Registry API (docs/spec/registry-api.md)
+        - Media types (docs/spec/media-types.md)
+        - Field reference (docs/spec/reference.md)
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What can't be expressed, or is ambiguous, today? A concrete manifest or chain helps.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposal
+      description: The change you want, with example YAML if it adds or changes fields.
+    validations:
+      required: true
+  - type: textarea
+    id: ecosystem
+    attributes:
+      label: Ecosystem alignment
+      description: Does an upstream spec (MXL, EBU DMF, AMWA, IAMT) already define this? Does it diverge from one?
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered

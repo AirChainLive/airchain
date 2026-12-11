@@ -1,0 +1,80 @@
+name: CI
+
+# Runs on every pull request with no path filters: "Go CLI" and
+# "Validate manifests" are required status checks on main, and a
+# filtered-out required check would leave a PR waiting forever.
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  go:
+    name: Go CLI
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: cli
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: cli/go.mod
+          cache-dependency-path: cli/go.sum
+      - name: gofmt
+        run: |
+          unformatted="$(gofmt -l .)"
+          if [ -n "$unformatted" ]; then
+            echo "::error::These files need gofmt:"
+            echo "$unformatted"
+            exit 1
+          fi
+      - name: go vet
+        run: go vet ./...
+      - name: go test
+        run: go test ./... -count=1
+      - name: go build
+        run: go build ./...
+
+  manifests:
+    name: Validate manifests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: cli/go.mod
+          cache-dependency-path: cli/go.sum
+      - name: Build the airchain CLI
+        working-directory: cli
+        run: go build -o "$RUNNER_TEMP/airchain" ./cmd/airchain
+      - name: JSON schemas parse
+        run: |
+          for f in docs/spec/*.schema.json; do
+            jq empty "$f" || { echo "::error file=$f::invalid JSON"; exit 1; }
+          done
+      - name: Node manifests validate against the schema
+        run: |
+          mapfile -t files < <(find catalog docs/spec/examples -type f \
+            \( -name '*.manifest.airchain.yaml' -o -name '*.node.airchain.yaml' \) | sort)
+          if [ "${#files[@]}" -eq 0 ]; then
+            echo "::error::no node manifests found"
+            exit 1
+          fi
+          status=0
+          for f in "${files[@]}"; do
+            echo "--- $f"
+            "$RUNNER_TEMP/airchain" validate "$f" || status=1
+          done
+          exit "$status"

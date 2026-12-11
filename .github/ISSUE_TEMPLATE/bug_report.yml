@@ -1,0 +1,48 @@
+name: Bug report
+description: Something in the CLI, a reference node image, the catalog or the docs is broken.
+labels: [bug]
+body:
+  - type: dropdown
+    id: component
+    attributes:
+      label: Component
+      options:
+        - CLI (airchain validate / inspect / pull / publish / ...)
+        - Reference node image (docker/)
+        - Catalog manifest (catalog/)
+        - Quickstart (examples/quickstart)
+        - Documentation
+        - Other
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version or commit
+      description: Output of `airchain --version`, or the commit SHA you built from.
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Commands, manifests or files needed to see the problem. Trim them to the smallest case you can.
+      render: shell
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: What happened instead
+      description: Include the full error output.
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      description: OS, architecture, Go or Docker version if relevant.
