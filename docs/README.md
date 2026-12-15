@@ -47,7 +47,7 @@ version of each until the first release.
 | [`subchain.schema.json`](./spec/subchain.schema.json) | JSON Schema for sub-chain documents (`kind: Subchain`). References `node-manifest.schema.json` for port media and parameter shapes; `airchain-spec.schema.json` references it for local definitions, so a chain-file validator loads all three. |
 | [`reference.md`](./spec/reference.md) | Field-by-field reference for node manifests, sub-chain documents, the chain file's `metadata` and the chain-file instance entries, plus a registry's quality-gate codes and tier/visibility vocabulary. The fast lookup. |
 | [`media-types.md`](./spec/media-types.md) | The media-type vocabulary in short form (non-normative). |
-| [`registry-api.md`](./spec/registry-api.md) | The HTTP API contract any registry implements, for the three documents it holds (node manifests, sub-chains and airchains): discovery, publish, yank and delete, licence tokens, publisher verification, OCI v2 proxy, audit logs, and the manifest digest. One operator's choices are in its informative Appendix B. |
+| [`registry-api.md`](./spec/registry-api.md) | The HTTP API contract any registry implements, for the three documents it holds (node manifests, sub-chains and airchains): discovery, publish, yank and delete, visibility and downloads, publisher verification, OCI v2 proxy, audit logs, and the manifest digest. One operator's choices are in its informative Appendix B. |
 | [`registry-api.openapi.yaml`](./spec/registry-api.openapi.yaml) | An OpenAPI 3.1 description of every endpoint in `registry-api.md`. The prose is the definition: where the two differ, the prose wins. |
 | [`licensing-profile.md`](./spec/licensing-profile.md) | The licensing profile, provisional: entitlement, delegation and lease tokens, the lease API a licence server implements, and how a facility policy picks the licence server (§8.3). |
 | [`examples/`](./spec/examples/) | Worked examples: three published `.airchain` graphs (`studio-b.airchain` shows sub-chain instances and a local definition), the published sub-chain `source-conditioning.subchain.airchain.yaml`, and the canonical node manifest `test-pattern.node.airchain.yaml`. Two airchains that run on the open reference nodes are in [`catalog/example/`](../catalog/example/). |
@@ -58,7 +58,7 @@ The spec is an unreleased draft with one flat version, 0.1, for every
 format: no version history, changelogs, migration notes
 or compatibility rules. Revisions start after the first release.
 
-The registry features (licence-token endpoints, OCI v2 proxy, publisher
+The registry features (visibility and downloads, OCI v2 proxy, publisher
 tiers and verification, publish-time quality gates) live on the
 **registry**, not the manifest. The specification names no registry: the
 registries a CLI or runtime uses are its own configuration. They are documented in

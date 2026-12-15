@@ -169,16 +169,26 @@ func IsConflict(err error) bool {
 // and airchains"). A registry puts the code in a details entry of a 409
 // CONFLICT; the error's own code is read too.
 func IsKindMismatch(err error) bool {
-	const kindMismatch = "KIND_MISMATCH"
+	return isConflictWith(err, "KIND_MISMATCH")
+}
+
+// IsVisibilityMismatch reports whether err is a 409 that carries
+// VISIBILITY_MISMATCH: a publish that asks for a visibility other than
+// the node's own (registry-api.md §5.1).
+func IsVisibilityMismatch(err error) bool {
+	return isConflictWith(err, "VISIBILITY_MISMATCH")
+}
+
+func isConflictWith(err error, code string) bool {
 	var ae *APIError
 	if !errors.As(err, &ae) || ae.HTTPStatus != http.StatusConflict {
 		return false
 	}
-	if ae.Code == kindMismatch {
+	if ae.Code == code {
 		return true
 	}
 	for _, d := range ae.Details {
-		if d.Code == kindMismatch {
+		if d.Code == code {
 			return true
 		}
 	}
@@ -498,11 +508,16 @@ type PublishOptions struct {
 	Publisher    string
 	Name         string
 	ManifestYAML []byte
+	// Visibility is the visibility of the node the first version
+	// creates, "public" or "private". Empty leaves it to the registry.
+	Visibility string
 }
 
 // PublishResponse mirrors POST /v1/nodes/{publisher}/{name}/versions
 // per spec §5.1.
 type PublishResponse struct {
+	// Visibility is the node's own: "public" or "private".
+	Visibility     string `json:"visibility"`
 	Ref            string `json:"ref"`
 	Publisher      string `json:"publisher"`
 	Name           string `json:"name"`
@@ -521,111 +536,6 @@ type PublishWarning struct {
 	Message string `json:"message"`
 }
 
-// ----- Licenses -----------------------------------------------------
-
-// LicenseScope mirrors the scope object on /v1/license/verify per the
-// D2a registry spec. Free-form on the wire; we type only the bits the
-// CLI inspects.
-type LicenseScope struct {
-	Kind      string `json:"kind"`               // "node" | "publisher" | "catalog"
-	Publisher string `json:"publisher"`          // present for all scopes
-	NodeRef   string `json:"node_ref,omitempty"` // present for kind="node"
-}
-
-// LicenseInfo is the metadata stub the registry returns alongside a
-// verify result. Fields are best-effort; we tolerate absent values.
-type LicenseInfo struct {
-	ID        string  `json:"id,omitempty"`
-	Prefix    string  `json:"prefix,omitempty"`
-	Publisher string  `json:"publisher,omitempty"`
-	Recipient string  `json:"recipient,omitempty"`
-	Status    string  `json:"status,omitempty"`
-	IssuedAt  *string `json:"issued_at,omitempty"`
-	ExpiresAt *string `json:"expires_at,omitempty"`
-	RevokedAt *string `json:"revoked_at,omitempty"`
-	TermsURL  string  `json:"terms_url,omitempty"`
-	Notes     string  `json:"notes,omitempty"`
-}
-
-// VerifyLicenseRequest is the body of POST /v1/license/verify.
-type VerifyLicenseRequest struct {
-	Token   string `json:"token,omitempty"`
-	NodeRef string `json:"node_ref,omitempty"`
-}
-
-// VerifyLicenseResponse is the typed response shape for
-// POST /v1/license/verify.
-type VerifyLicenseResponse struct {
-	Valid   bool         `json:"valid"`
-	Reason  string       `json:"reason,omitempty"`
-	Scope   LicenseScope `json:"scope"`
-	License LicenseInfo  `json:"license"`
-}
-
-// VerifyLicense calls POST /v1/license/verify. The endpoint is
-// anonymous-OK: callers supply the token in the body. When they pass
-// node_ref, the registry also performs a scope check and returns
-// Valid=false with Reason="OUT_OF_SCOPE" (or similar) when the token
-// doesn't cover the ref.
-//
-// HTTP-level failures (5xx, malformed envelopes) come back as errors.
-// A 200 with Valid=false is NOT an error — the caller decides how to
-// treat invalid tokens.
-func (c *Client) VerifyLicense(req VerifyLicenseRequest) (*VerifyLicenseResponse, error) {
-	body, err := json.Marshal(req)
-	if err != nil {
-		return nil, fmt.Errorf("marshal verify request: %w", err)
-	}
-	httpReq, err := c.newRequest(http.MethodPost, "/license/verify", bytes.NewReader(body))
-	if err != nil {
-		return nil, err
-	}
-	httpReq.Header.Set("Content-Type", "application/json")
-	var out VerifyLicenseResponse
-	if err := c.do(httpReq, &out); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// MyLicensesResponse mirrors GET /v1/me/licenses (D2a §). The endpoint
-// is cookie-only on the registry side; the CLI typically can't reach
-// it (we only have PATs). It's exposed here for the eventual session
-// token path.
-type MyLicensesResponse struct {
-	Items []MyLicenseItem `json:"items"`
-}
-
-// MyLicenseItem is one entry on /me/licenses. Recipient-side licenses
-// don't carry the plaintext token — only the prefix.
-type MyLicenseItem struct {
-	ID        string       `json:"id"`
-	Prefix    string       `json:"prefix"`
-	Status    string       `json:"status"`
-	Scope     LicenseScope `json:"scope"`
-	Publisher string       `json:"publisher"`
-	IssuedAt  string       `json:"issued_at,omitempty"`
-	ExpiresAt string       `json:"expires_at,omitempty"`
-	RevokedAt string       `json:"revoked_at,omitempty"`
-	Notes     string       `json:"notes,omitempty"`
-}
-
-// GetMyLicenses calls GET /v1/me/licenses. Requires authentication.
-func (c *Client) GetMyLicenses() (*MyLicensesResponse, error) {
-	if !c.Authenticated() {
-		return nil, errors.New("registry: cannot call /me/licenses without a token")
-	}
-	req, err := c.newRequest(http.MethodGet, "/me/licenses", nil)
-	if err != nil {
-		return nil, err
-	}
-	var out MyLicensesResponse
-	if err := c.do(req, &out); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
 // Publish POSTs a node manifest, a sub-chain document or an airchain
 // file to /v1/nodes/{publisher}/{name}/versions. Every kind takes the
 // same endpoint, headers and body form.
@@ -641,6 +551,9 @@ func (c *Client) Publish(opts PublishOptions) (*PublishResponse, error) {
 	}
 	path := fmt.Sprintf("/nodes/%s/%s/versions",
 		url.PathEscape(opts.Publisher), url.PathEscape(opts.Name))
+	if opts.Visibility != "" {
+		path += "?visibility=" + url.QueryEscape(opts.Visibility)
+	}
 	req, err := c.newRequest(http.MethodPost, path, bytes.NewReader(opts.ManifestYAML))
 	if err != nil {
 		return nil, err

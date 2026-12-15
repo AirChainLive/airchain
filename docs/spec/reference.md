@@ -97,12 +97,11 @@ Closed object.
 ## `metadata.license`
 
 `$defs/metadataLicense`. Either form declares the licensing **posture**:
-what the registry shows and what the acquisition gate enforces. Runtime
-entitlement is `spec.license`.
+a label the registry shows. Runtime entitlement is `spec.license`.
 
 | Field | Type | Required | Notes |
 |---|---|---|---|
-| `kind` | enum | **yes** (object form) | `free`: anyone may pull and run. `commercial`: an entitlement from the publisher is required to pull. `unspecified`: the publisher has not declared; **this is LOCKED**, treated exactly like `commercial` by registries, runtimes and CLIs. |
+| `kind` | enum | **yes** (object form) | `free`: anyone may use the node without an agreement. `commercial`: use needs an agreement with the publisher; see `contact`. `unspecified`: the publisher has not said; treated as `commercial` when shown to a person. |
 | `summary` | string (max 200) | optional | One-line plaintext summary shown next to the kind badge. |
 | `terms_url` | string (uri-reference) | optional | Where the operator reads the full terms. |
 | `contact` | string | optional | Email, `mailto:` URI or `https://` URL for licensing inquiries. The `commercial_license_no_contact` gate requires it when `kind: commercial`. |
@@ -113,12 +112,14 @@ Registry treatment:
 
 | Manifest state | Registry treatment |
 |---|---|
-| `metadata.license` absent | Surfaced as `kind: unspecified`, which is locked: no anonymous pull. The `license_not_set` gate blocks publish. |
+| `metadata.license` absent | Surfaced as `kind: unspecified`. The `license_not_set` gate blocks publish. |
 | String form (SPDX or `LicenseRef-`) | Source licence only, no posture. A registry, runtime or CLI MAY read the SPDX identifier of an OSI-approved licence as `free`; every other string, and every `LicenseRef-`, is `unspecified`. Emits `license_string_form`. |
 | Object form | Authoritative; used verbatim. |
 
-`airchain pull` requires a licence token for `commercial` and `unspecified`
-kinds.
+The kind neither opens nor closes a download. Who can download a node's
+image is the `downloads` setting of the registry, which starts as
+`public` for a node read as `free` and as `restricted` for any other
+(registry-api.md §2.1, §5.1).
 
 ---
 
@@ -839,8 +840,7 @@ named by the instance's `license` pin, by a `spec.secrets[]` entry whose
 `usedBy` lists the instance, or by the sub-chain instance's `licenses[]`
 (airchain-spec rules 10 and 20).
 
-The registry is an entitlement registry and acquisition gate: it displays
-this block and gates who may pull, and it never issues leases or enforces
+The registry displays this block, and never issues leases or enforces
 policy. Leases come from a licence server
 ([`licensing-profile.md`](./licensing-profile.md)).
 
@@ -1164,7 +1164,7 @@ Do not author manifests that reference these.
 | Feature | Status |
 |---|---|
 | A resolving chain validator | `airchain validate` checks an airchain file or sub-chain against its schema. The validation rules that need the referenced manifests resolved (airchain-spec Part 5) are left to the runtime, which has a per-runtime conformance table. |
-| A DSL lease issuer in the registry | The registry displays `spec.license` and gates acquisition; leases come from a licence server ([`licensing-profile.md`](./licensing-profile.md) §8.3), by default the one `entitlement.dsl.controlPlane` names. |
+| A DSL lease issuer in the registry | The registry displays `spec.license`; leases come from a licence server ([`licensing-profile.md`](./licensing-profile.md) §8.3), by default the one `entitlement.dsl.controlPlane` names. |
 | Per-node metering | `entitlement.dsl.dimensions` declares what a lease may meter; nothing in the manifest or the registry counts. |
 | An `event/*` payload registry beyond the DIT reference | `event/smpte:<DIT>` points at the DIT register; `event/x-<vendor>:*` labels are vendor-defined until upstream's event-flow work settles the scheme. |
 | An action dispatch protocol | `spec.actions[]` declares a node's actions; how one is invoked is out of scope. |
@@ -1176,8 +1176,7 @@ Do not author manifests that reference these.
 A registry keeps a set of fields that live
 **on the registry**, not in the manifest. They show up in API responses
 and on the website, and the manifest references them indirectly (a
-publisher's `tier` / `visibility` is a property of the publisher, not
-the node). This section pins the vocabulary so authors and integrators
+publisher's `tier` is a property of the publisher, not the node). This section pins the vocabulary so authors and integrators
 agree on what each label means.
 
 ### Quality-gate codes (publish-time)
@@ -1240,25 +1239,46 @@ verification rule, not a tier rule: a registry refuses to publish a
 node manifest whose `metadata.license.kind` is `commercial` from a
 publisher that is not verified. The verification criteria are
 published, objective and open to every publisher
-([`registry-api.md` §11.7](./registry-api.md#117-verification-criteria)).
+([`registry-api.md` §11.6](./registry-api.md#116-verification-criteria)).
 A publisher requests verification through the API (§11.3), which a
 registry's pages typically offer on the publisher manage page,
 `/publishers/<publisher>/manage`; the registry operator decides.
 
-### Publisher visibility vocabulary
+### Visibility and downloads vocabulary
 
-Stored on the publisher record as `visibility`. Orthogonal to `tier`:
-visibility controls *who can see* the publisher's nodes; the tier is only
-a badge.
+Stored as `visibility` on the publisher record, and on each node,
+sub-chain and airchain. Orthogonal to `tier`:
+visibility controls *who can see* them; the tier is only a badge.
+
+For a publisher:
 
 | Value | Description |
 |---|---|
-| `public` | Anyone can browse the publisher and its nodes via the website and the JSON API. The OCI proxy still gates `commercial` and `unspecified` nodes behind a licence token. |
-| `private` | Default for a new publisher. Publisher and its nodes are hidden from anonymous and unauthenticated browse. The publisher's members, and holders of a licence token the publisher minted, see the publisher; everyone else gets a 404 (registry-api.md §2.1). |
+| `public` | Anyone can browse the publisher and its public nodes via the website and the JSON API. |
+| `private` | Default for a new publisher. Publisher and its nodes are hidden from anonymous and unauthenticated browse. The publisher's members see all of it. A person the publisher gave access sees the publisher and what they have access to; everyone else gets a 404 (registry-api.md §2.1). |
 
 For others to see a new publisher's nodes, an admin of the publisher sets
 `visibility` to `public` (registry-api.md §5.6). The open reference set
 publishes `example` as `visibility: public`.
+
+For a node, a sub-chain or an airchain of a public publisher:
+
+| Value | Description |
+|---|---|
+| `public` | Default. Anyone can browse it. |
+| `private` | The publisher's members, and the people the publisher gave access to it, see it. Everyone else gets a 404 for its page and its manifest, and cannot download its image. Set at the first publish (`airchain publish --private`) or later (registry-api.md §5.2). |
+
+A node also has `downloads`, which says who can download its image
+through the registry's OCI proxy (registry-api.md §12.1). A sub-chain and
+an airchain have no image and no `downloads`.
+
+| Value | Description |
+|---|---|
+| `public` | Anyone who can see the node can download its image. With a public node of a public publisher, that is everyone, without an account. Set at the first publish when `metadata.license.kind` is `free`, or when the string form names an OSI-approved licence. |
+| `restricted` | The publisher's members, and the people the publisher gave access to the node, can download its image. Set at the first publish of every other node. |
+
+The publisher changes it at any time (registry-api.md §5.2). Later
+publishes leave it as it is.
 
 ---
 

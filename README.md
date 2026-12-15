@@ -9,10 +9,10 @@ An open specification for MXL media functions and the flow of media between them
 | **Node manifest** | The descriptor of one media function: identity, version, OCI image, MXL ports and media types, settings and the endpoint a platform pushes them to, the function's own control API, the ports it listens on, the storage it needs, resources, licensing posture and entitlement, and a publisher's deprecation declaration. A node is one media function, shipped as one or more containers. Inside a graph it moves media only as MXL flows; a crossing to ST 2110, SRT, NDI or a file is a node too. | [Draft 0.1](docs/spec/node-manifest.md) ([schema](docs/spec/node-manifest.schema.json)) |
 | **Airchain file** | A reference format for a media workload: nodes by registry ref (every crossing between MXL and the outside included), sub-chains, connections by port, the value of each setting, and the inputs that need a source linked to them. The file is complete for the flow it describes. It is published to a registry under `<publisher>/<name>@<version>`, like a node manifest and a sub-chain, and pulled from it to be imported. | [Draft 0.1](docs/spec/airchain-spec.md) ([schema](docs/spec/airchain-spec.schema.json)) |
 | **Sub-chain** | A reusable group of nodes with a declared boundary, published to a registry or defined inside one airchain file, and placed in a chain like a node. | [Draft 0.1](docs/spec/airchain-spec.md) Part 9 ([schema](docs/spec/subchain.schema.json)) |
-| **Registry API** | The HTTP and OCI surface a registry serves: browse, search, publish and pull for node manifests, sub-chains and airchains, and license tokens as entitlements. The reference registry is the hosted service at airchain.live. | [Draft 0.1](docs/spec/registry-api.md) ([OpenAPI](docs/spec/registry-api.openapi.yaml)) |
+| **Registry API** | The HTTP and OCI surface a registry serves: browse, search, publish and pull for node manifests, sub-chains and airchains, with the publisher deciding who can see a node and who can download its image. The reference registry is the hosted service at airchain.live. | [Draft 0.1](docs/spec/registry-api.md) ([OpenAPI](docs/spec/registry-api.openapi.yaml)) |
 | **Licensing profile** | Run-time entitlements for licensed nodes: leases from a licence server, in the vocabulary of IAMT Dynamic Software Licensing. Provisional: one prototype implements it. | [Draft 0.1, provisional](docs/spec/licensing-profile.md) |
 | **Catalog** | The open reference set: `catalog/example/` (four free quickstart nodes, and two airchains that connect them: `quickstart` and `file-playout`). The spec curates only the open MXL flows, these reference nodes and these airchains; vendors publish their own documents to a registry through the registry API and own their licensing and deprecation. | — |
-| **CLI** | `airchain validate`, `inspect`, `search`, `pull`, `login`, `publish`, `license`, `preview`. Go, in `cli/`. | — |
+| **CLI** | `airchain validate`, `inspect`, `search`, `pull`, `login`, `publish`, `preview`. Go, in `cli/`. | — |
 | **Quickstart** | Four containers built on MXL v1.1.0 that play a test pattern through an MXL domain and record it. `examples/quickstart`, images in `docker/`. The same graph is in the catalog as an airchain, `catalog/example/quickstart.airchain`. | — |
 
 ## Where it stands (2026-12-03)
@@ -35,7 +35,7 @@ The node manifest has a normative MXL section (the Domain is runtime-provided, f
 ```
 airchain/
 ├── catalog/            # example/: the open reference nodes and airchains
-├── cli/                # Go CLI (validate, inspect, search, pull, publish, license, preview)
+├── cli/                # Go CLI (validate, inspect, search, pull, login, publish, preview)
 ├── docker/             # Quickstart node images (test-pattern, file-loop, file-playlist, file-record)
 ├── examples/quickstart # docker-compose quickstart
 └── docs/

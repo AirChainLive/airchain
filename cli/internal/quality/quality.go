@@ -254,10 +254,10 @@ func checkDisplayName(m any, noun string) []Finding {
 func checkLicense(m any) []Finding {
 	lic, ok := get(m, "metadata", "license")
 	if !ok || lic == nil {
-		// An undeclared posture is locked, so an author
-		// who leaves this out is publishing a node nobody can pull
-		// anonymously; say so rather than just "required".
-		msg := "metadata.license is required; declare {kind: free|commercial}. An absent or unspecified posture is locked (treated as commercial) by registries and by airchain pull"
+		// An undeclared posture reads as unspecified, so an author who
+		// leaves this out shows people a node that looks commercial;
+		// say so rather than just "required".
+		msg := "metadata.license is required; declare {kind: free|commercial}. An absent or unspecified posture is shown as unspecified and treated as commercial"
 		return []Finding{{
 			Code:     "license_not_set",
 			Severity: SeverityError,
@@ -268,8 +268,8 @@ func checkLicense(m any) []Finding {
 	switch v := lic.(type) {
 	case string:
 		// SPDX string form. Counts as set, but warn: only the object
-		// form lets a registry gate acquisition.
-		msg := fmt.Sprintf("metadata.license is the SPDX-string form (%q); declare the object form {kind: free|commercial} and keep the SPDX identifier in summary so registries can gate acquisition", v)
+		// form says who may use the node.
+		msg := fmt.Sprintf("metadata.license is the SPDX-string form (%q); declare the object form {kind: free|commercial} and keep the SPDX identifier in summary, so people can see who may use the node", v)
 		return []Finding{{
 			Code:     "license_string_form",
 			Severity: SeverityWarning,

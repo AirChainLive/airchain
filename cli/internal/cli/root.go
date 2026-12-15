@@ -30,7 +30,6 @@ Commands:
   login      Save a PAT (Personal Access Token) for the registry.
   publish    Push a validated node manifest, sub-chain or airchain file
              to the registry.
-  license    Manage local license tokens (accept / list / revoke / verify).
   preview    Open a native GStreamer window showing a live MXL flow.
 
 The registry is the one --registry names, else the one
@@ -48,7 +47,6 @@ See docs/spec/registry-api.md for the wire contract.`,
 	root.AddCommand(newPullCmd())
 	root.AddCommand(newLoginCmd())
 	root.AddCommand(newPublishCmd())
-	root.AddCommand(newLicenseCmd())
 	root.AddCommand(newPreviewCmd())
 
 	return root

@@ -8,7 +8,7 @@ import (
 	"github.com/spf13/cobra"
 	"gopkg.in/yaml.v3"
 
-	"github.com/AirChainLive/airchain/cli/internal/licenses"
+	"github.com/AirChainLive/airchain/cli/internal/manifest"
 	"github.com/AirChainLive/airchain/cli/internal/manifestdigest"
 	"github.com/AirChainLive/airchain/cli/internal/validate"
 )
@@ -19,8 +19,6 @@ func newPullCmd() *cobra.Command {
 	var output string
 	var noValidate bool
 	var schemaPath string
-	var licenseToken string
-	var strictLicense bool
 
 	c := &cobra.Command{
 		Use:           "pull <publisher>/<name>[@<version>]",
@@ -57,26 +55,19 @@ Validation:
   resolve response must be the kind of the fetched document. A
   mismatch fails the pull, with or without --no-validate.
 
-License enforcement (a node manifest's metadata.license.kind):
-  free          → pulled without further checks.
-  commercial    → requires a license token. Either pass
-                  --license-token <token> for a one-shot pull, or
-                  ` + "`airchain license accept <token>`" + ` first to store one
-                  that covers (publisher, name) via scope.
-  unspecified   → LOCKED: treated exactly like
-                  commercial, so a token is required. An undeclared
-                  posture never leaks a commercial node.
-  absent        → LOCKED as well: the registry reads a missing
-                  metadata.license as unspecified and gates the pull,
-                  so the CLI matches it instead of passing locally
-                  and then failing with a registry 401.
-  SPDX string   → a manifest carrying ` + "`license: Apache-2.0`" + ` or a
-                  similar identifier is treated as ` + "`free`" + ` (open-source).
+Login:
+  Pull sends the token that 'airchain login' stored for the registry,
+  when there is one. A private document needs the token of a member of
+  the publisher or of a person the publisher gave access. A token with
+  the read scope is enough.
 
-  A licence belongs to a media function. A sub-chain document and an
-  airchain file carry none, and pull applies no licence check to one.
-  Each node the document names carries its own licence, and pull
-  checks none of them.
+Licence label (a node manifest's metadata.license.kind):
+  Pull prints the kind on stderr: Free, Commercial or Unspecified. For
+  Commercial and Unspecified it also prints the publisher's contact from
+  the manifest. A manifest with no metadata.license, and one that names
+  only the source licence (an SPDX identifier), is Unspecified. The
+  label never stops a pull. A sub-chain document and an airchain file
+  carry no licence, and pull prints no label for one.
 
 Configuration:
   --registry / $AIRCHAIN_REGISTRY_URL controls the registry URL;
@@ -96,31 +87,6 @@ Configuration:
 			client, err := newClientFromFlags(registryURL, insecure, false)
 			if err != nil {
 				return NewExit(1, "%s", err.Error())
-			}
-
-			// If a one-shot --license-token was passed, prefer it as
-			// the bearer for this request — that way the registry's
-			// visibility-filter expansion (D2a) treats this caller as
-			// "the holder of <token>" and serves private manifests.
-			//
-			// Otherwise, if a stored license covers the (publisher,
-			// name), use *that* token as the bearer. PAT login (set up
-			// by newClientFromFlags) is preserved when no license
-			// applies.
-			oneShotToken := strings.TrimSpace(licenseToken)
-			canonURL := licenses.CanonicalRegistryURL(client.BaseURL())
-			storedMatches, lErr := licenses.FindCovering("", canonURL, publisher+"/"+name)
-			if lErr != nil {
-				fmt.Fprintf(errOut, "warning: load license store: %s\n", lErr.Error())
-			}
-			var bearerOverride string
-			if oneShotToken != "" {
-				bearerOverride = oneShotToken
-			} else if len(storedMatches) > 0 {
-				bearerOverride = storedMatches[0].Token
-			}
-			if bearerOverride != "" {
-				client.SetToken(bearerOverride)
 			}
 
 			// Resolve to an exact version when not pinned, or when the
@@ -172,37 +138,15 @@ Configuration:
 					publisher, name, version, resolvedKind, kind)
 			}
 
-			// License enforcement runs AFTER validation so the user
-			// gets the schema error first when both apply. The gate
-			// reads metadata.license, the posture of a node manifest. A
-			// licence belongs to a media function: a sub-chain and an
-			// airchain carry none, so neither is gated, and pull checks
-			// none of the licences of the nodes they name.
-			var enforcement enforceResult
-			if kind != validate.KindSubchain && kind != validate.KindAirchain {
-				enforcement, err = enforceLicense(enforceArgs{
-					publisher:     publisher,
-					name:          name,
-					license:       readManifestLicense(body),
-					oneShotToken:  oneShotToken,
-					storedMatches: storedMatches,
-					strict:        strictLicense,
-				})
-				if err != nil {
-					return err
-				}
-			}
-
 			if sv != "" {
 				fmt.Fprintf(errOut, "fetched %s/%s@%s (kind=%s, schema=%s, %d bytes)\n", publisher, name, version, kind, sv, len(body))
 			} else {
 				fmt.Fprintf(errOut, "fetched %s/%s@%s (kind=%s, %d bytes)\n", publisher, name, version, kind, len(body))
 			}
-			if enforcement.summary != "" {
-				fmt.Fprintf(errOut, "%s\n", enforcement.summary)
-			}
-			if enforcement.warning != "" {
-				fmt.Fprintf(errOut, "warning: %s\n", enforcement.warning)
+			// metadata.license is the posture of a media function. A
+			// sub-chain and an airchain carry none.
+			if kind != validate.KindSubchain && kind != validate.KindAirchain {
+				fmt.Fprintln(errOut, licenceLabel(readMetadata(body)))
 			}
 
 			if output == "" {
@@ -221,8 +165,6 @@ Configuration:
 	c.Flags().StringVarP(&output, "output", "o", "", "write the document to a file (default: stdout)")
 	c.Flags().BoolVar(&noValidate, "no-validate", false, "skip local schema validation of the fetched document")
 	c.Flags().StringVar(&schemaPath, "schema-path", "", "validate against a specific schema file (default: the built-in schema for the document's kind)")
-	c.Flags().StringVar(&licenseToken, "license-token", "", "one-shot license token for a commercial or unspecified (locked) node (not stored)")
-	c.Flags().BoolVar(&strictLicense, "strict-license", false, "escalate an unknown metadata.license.kind to a hard error (no effect on absent or unspecified licenses, which are always locked)")
 
 	return c
 }
@@ -303,163 +245,55 @@ func documentKind(body []byte) string {
 	return top.Kind
 }
 
-// manifestLicense is the parsed shape of a node manifest's
-// `metadata.license` across SPDX string and object forms. Exactly one of String /
-// Kind will be non-empty when license is declared.
-type manifestLicense struct {
-	String   string // SPDX string form
-	Kind     string // object form: free | commercial | unspecified
-	Summary  string
-	TermsURL string
-	Contact  string
-	// declared records whether `metadata.license` was present in the
-	// manifest at all — distinguishes "absent" from "explicit unspecified".
-	declared bool
+// readMetadata reads the metadata of a fetched node manifest. The
+// document may have skipped validation, so a field of the wrong type is
+// left empty.
+func readMetadata(body []byte) manifest.Metadata {
+	var doc struct {
+		Metadata manifest.Metadata `yaml:"metadata"`
+	}
+	_ = yaml.Unmarshal(body, &doc)
+	return doc.Metadata
 }
 
-// readManifestLicense parses just enough YAML to discover the
-// metadata.license shape. Tolerates both the SPDX-string form and the
-// object form via yaml.Node introspection.
-func readManifestLicense(body []byte) manifestLicense {
-	var top struct {
-		Metadata struct {
-			License yaml.Node `yaml:"license"`
-		} `yaml:"metadata"`
-	}
-	if err := yaml.Unmarshal(body, &top); err != nil {
-		return manifestLicense{}
-	}
-	n := top.Metadata.License
-	if n.Kind == 0 {
-		// not present
-		return manifestLicense{}
-	}
-	out := manifestLicense{declared: true}
-	switch n.Kind {
-	case yaml.ScalarNode:
-		// SPDX string.
-		out.String = strings.TrimSpace(n.Value)
-	case yaml.MappingNode:
-		var obj struct {
-			Kind     string `yaml:"kind"`
-			Summary  string `yaml:"summary"`
-			TermsURL string `yaml:"terms_url"`
-			Contact  string `yaml:"contact"`
-		}
-		if err := n.Decode(&obj); err != nil {
-			return out
-		}
-		out.Kind = strings.ToLower(strings.TrimSpace(obj.Kind))
-		out.Summary = obj.Summary
-		out.TermsURL = obj.TermsURL
-		out.Contact = obj.Contact
-	}
-	return out
-}
-
-// enforceArgs is the input shape for enforceLicense.
-type enforceArgs struct {
-	publisher     string
-	name          string
-	license       manifestLicense
-	oneShotToken  string
-	storedMatches []licenses.StoredLicense
-	strict        bool
-}
-
-// enforceResult is the printable summary + optional warning.
-type enforceResult struct {
-	summary string
-	warning string
-}
-
-// enforceLicense applies the metadata.license.kind gate of a node
-// manifest. Returns an *ExitError when the pull should be blocked.
-//
-// kind: unspecified and an absent metadata.license are both LOCKED:
-// treated exactly like commercial, so a publisher who never declared a
-// posture cannot leak a commercial node through an anonymous pull. The registry already reads
-// absent as unspecified and gates the pull; the CLI matches it so a
-// user never sees a local pass followed by a registry 401.
-//
-// A sub-chain document and an airchain file carry no licence and are
-// never passed to this gate.
-func enforceLicense(a enforceArgs) (enforceResult, error) {
-	res := enforceResult{}
-	const noun = "node"
-
-	// SPDX string form — treated as "free"
-	// semantically. Open-source license identifiers don't gate.
-	if a.license.String != "" && a.license.Kind == "" {
-		res.summary = fmt.Sprintf("License: %s (source license; no commercial gate)", a.license.String)
-		return res, nil
+// licenceLabel renders the licence posture of a node manifest for a
+// person (node-manifest.md section 9.1): the kind with the publisher's
+// summary and terms and, for any kind but free, whom to ask. Any
+// posture other than free and commercial reads as unspecified: an
+// absent metadata.license, and the string form, which names only the
+// source licence.
+func licenceLabel(md manifest.Metadata) string {
+	lic := md.StructuredLicense()
+	if lic == nil {
+		lic = &manifest.MetadataLicense{}
 	}
 
-	kind := a.license.Kind
-	if !a.license.declared {
-		kind = "" // absent: locked, see below
-	}
-
-	switch kind {
+	var label, use string
+	switch lic.Kind {
 	case "free":
-		summary := "License: Free"
-		if a.license.Summary != "" {
-			summary += " — " + a.license.Summary
-		}
-		if a.license.TermsURL != "" {
-			summary += fmt.Sprintf(" (terms %s)", a.license.TermsURL)
-		}
-		res.summary = summary
-		return res, nil
-
-	case "commercial", "unspecified", "":
-		// We need either a one-shot token OR a stored license that
-		// covers (publisher, name).
-		lead := fmt.Sprintf("This is a commercial %s.", noun)
-		posture := "Commercial"
-		switch kind {
-		case "unspecified":
-			lead = fmt.Sprintf("This %s's license posture is unspecified, which is locked and treated as commercial.", noun)
-			posture = "Unspecified (locked; treated as commercial)"
-		case "":
-			lead = fmt.Sprintf("This %s declares no license (metadata.license is absent), which is locked and treated as commercial.", noun)
-			posture = "Not declared (locked; treated as commercial)"
-		}
-		if a.oneShotToken == "" && len(a.storedMatches) == 0 {
-			contact := ""
-			if a.license.Contact != "" {
-				contact = fmt.Sprintf(" Publisher contact: %s.", a.license.Contact)
-			}
-			ref := a.publisher + "/" + a.name
-			return res, NewExit(1,
-				"%s Get a license from the publisher and run `airchain license accept <token>`.%s\n  Alternatively, pass --license-token <token> for a one-shot pull of %s.",
-				lead, contact, ref)
-		}
-
-		summary := "License: " + posture
-		if a.license.Summary != "" {
-			summary += " — " + a.license.Summary
-		}
-		if a.license.TermsURL != "" {
-			summary += fmt.Sprintf(" (terms %s)", a.license.TermsURL)
-		}
-		switch {
-		case a.oneShotToken != "":
-			summary += fmt.Sprintf(" (acquired via --license-token %s)", licenses.DerivePrefix(a.oneShotToken))
-		case len(a.storedMatches) > 0:
-			summary += fmt.Sprintf(" (acquired via stored token %s)", a.storedMatches[0].Prefix)
-		}
-		res.summary = summary
-		return res, nil
-
+		label = "License: Free"
+	case "commercial":
+		label = "License: Commercial"
+		use = "use needs an agreement with the publisher"
 	default:
-		// Unknown kind — be conservative-but-friendly: warn, surface
-		// the value, allow the pull. Strict mode escalates to error.
-		msg := fmt.Sprintf("License kind=%q is unknown to this CLI.", kind)
-		if a.strict {
-			return res, NewExit(1, "%s\n  --strict-license is set; refusing to pull.", msg)
-		}
-		res.warning = msg
-		return res, nil
+		label = "License: Unspecified"
+		use = "the publisher has not said who may use this node; treat it as commercial"
 	}
+	if src := md.SourceLicense(); src != "" {
+		label += fmt.Sprintf(" (source licence %s)", src)
+	}
+	if lic.Summary != "" {
+		label += " — " + lic.Summary
+	}
+	if lic.TermsURL != "" {
+		label += fmt.Sprintf(" (terms %s)", lic.TermsURL)
+	}
+	if use == "" {
+		return label
+	}
+	contact := lic.Contact
+	if contact == "" {
+		contact = "none in the manifest"
+	}
+	return fmt.Sprintf("%s\n  %s\n  contact: %s", label, use, contact)
 }

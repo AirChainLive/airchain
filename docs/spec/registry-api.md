@@ -1,7 +1,7 @@
 # Airchain Registry API
 
 **Status:** Draft 0.1, unreleased. Draft for review. There is one version until the first release; this document has no history, changelog or migration notes.
-**Spec scope:** this draft covers the read and publishing surface, publishers and their members, licence tokens, the OCI proxy, publisher tiers, verification and visibility, and the audit logs. It describes any registry; the choices one operator, `airchain.live`, makes are in Appendix B. Sub-chain documents and airchains are published, found and resolved through the same endpoints as node manifests (§5.7). What this draft does not define is in §18.
+**Spec scope:** this draft covers the read and publishing surface, publishers and their members, who can see and download what, the OCI proxy, publisher tiers and verification, and the audit logs. It describes any registry; the choices one operator, `airchain.live`, makes are in Appendix B. Sub-chain documents and airchains are published, found and resolved through the same endpoints as node manifests (§5.7). What this draft does not define is in §18.
 
 The key words MUST, MUST NOT, SHOULD, SHOULD NOT and MAY are to be interpreted as described in RFC 2119 when they appear in capitals.
 
@@ -13,7 +13,7 @@ A registry holds the three kinds of document that publishers publish to it: node
 
 | Consumer | Operations |
 |---|---|
-| **`airchain` CLI** | `search`, `pull`, `login`, `publish`, `license` |
+| **`airchain` CLI** | `search`, `pull`, `login`, `publish` |
 | **The registry website itself** | browse, search, detail pages, sign-in, publisher management |
 | **Runtimes (orchestrators)** | resolve refs, fetch manifest YAML, pull an airchain to import |
 
@@ -52,9 +52,9 @@ It is independent of the **registry API** path segment (`/v1`).
 
 A node manifest's `metadata.license` (object form with `kind: free |
 commercial | unspecified`) and `metadata.image` are what a registry
-surfaces about licensing. A registry MAY gate image pulls with licence
-tokens (§11.6, §12); this is the acquisition gate of node-manifest.md
-section 9.3, and run-time entitlements are not the registry's
+surfaces about licensing. The licence kind is a label (node-manifest.md
+section 9.1): who can see a node and who can download its image follow
+from the settings of §2.1. Run-time entitlements are not the registry's
 ([`licensing-profile.md`](./licensing-profile.md) section 1.2).
 
 ### 1.2 Response headers
@@ -79,22 +79,32 @@ An `OPTIONS` request under `/v1` answers `204` with the CORS headers and reaches
 | **Sub-chain** | `<publisher>/<name>`, same namespace as nodes | A published graph fragment, `kind: Subchain`, validated against `subchain.schema.json` (§5.7). |
 | **Airchain** | `<publisher>/<name>`, same namespace as nodes | A published airchain file, `kind: Airchain`: a complete graph that a person or a platform pulls and imports. Validated against `airchain-spec.schema.json` (§5.7). A name is a node, a sub-chain or an airchain, and only one of them. |
 | **Publisher** | `<publisher>` (e.g., `acme`) | Namespace owner. How a registry checks that a requester controls a namespace is its own (§5.4). |
-| **User** | An authenticated person | Belongs to ≥ 0 publishers via membership (§5.5). |
-| **Token** | Personal Access Token (PAT) | For CLI / CI publishing. Carries scopes; acts within its user's memberships (§3.2). |
+| **User** | An authenticated person | Belongs to ≥ 0 publishers via membership (§5.5). A publisher can give a person access to what it publishes (§2.1). |
+| **Token** | Personal Access Token (PAT) | For the CLI, for publishing from CI and for a server that pulls images. Carries scopes; acts for its user (§3.2). |
 
 A version is a Semantic Versioning 2.0.0 version, strictly: `MAJOR.MINOR.PATCH`, an optional pre-release and optional build metadata, with no leading zero in a numeric part. A registry MUST reject a publish whose `metadata.version` is anything else (§5.1). Versions are ordered by SemVer precedence.
 
-### 2.1 Visibility
+### 2.1 Visibility and downloads
 
 A publisher is `public` or `private`. A new publisher is `private`, and stays so until its `visibility` is set to `public` (§5.6).
 
-- Anyone can read a public publisher and its nodes.
-- A private publisher and its nodes answer as unknown (`404`) to a caller who is neither a member of the publisher nor the holder of a licence token the publisher minted. Lists, search and counts leave them out for that caller.
-- A member is identified by a session or a PAT (§3). A licence token is sent as `Authorization: Bearer <licence token>` (§11.6); any token of the publisher that is neither revoked nor expired opens the publisher, whatever its scope.
-- A member's credentials open a private publisher on every read endpoint of §4 except the list of versions (§4.9) and the comparison of two versions (§17.2), which serve public publishers only.
-- A licence token opens a private publisher on the node list (§4.1), node detail (§4.2), the version manifest (§4.3), the manifest download (§4.4), resolve (§4.5) and publisher detail (§4.7).
+A node, a sub-chain and an airchain have a visibility of their own, `public` or `private`. A new one is `public`, unless its first publish asks for `private` (§5.1). Its publisher changes it at any time (§5.2).
 
-Visibility is independent of a node's licence posture: the OCI proxy gates the image of a `commercial` or `unspecified` node of a public publisher as well (§12.1).
+A node also has `downloads`, `public` or `restricted`, which says who can download its image through the OCI proxy (§12.1). Its first publish sets the value it starts with (§5.1), and its publisher changes it at any time (§5.2). A sub-chain and an airchain have no image and no `downloads`.
+
+A publisher gives a person access to one node, one sub-chain or one airchain, or to everything it publishes, and can take the access away. How a registry records access, how it identifies the person and by what interface the publisher gives it are the registry's own, and this API does not define them.
+
+In the rules below, "node" covers a sub-chain and an airchain as well.
+
+- Anyone can read a public publisher and its public nodes.
+- A private publisher and its nodes answer as unknown (`404`) to a caller who is neither a member of the publisher nor a person the publisher gave access. A person with access to at least one node of a private publisher can read the publisher, and of its nodes only those they have access to, whatever the visibility of the others.
+- A private node of a public publisher answers as unknown (`404`) to a caller who is neither a member of the publisher nor a person the publisher gave access to the node.
+- Lists, search, counts, tags, statistics, activity and feeds leave out what the caller cannot see, and the OCI proxy answers for the image of a node the caller cannot see as for an unknown name (§12.1).
+- A member, and a person with access, is identified by a session or a PAT (§3). Their credentials open what they can see on every read endpoint of §4 and on the comparison of two versions (§17.2).
+- A public sub-chain or airchain can name a private node. The reference stays readable in the document, and the node answers as unknown to a caller who cannot see it.
+- A response that credentials opened or widened is not for a shared cache (§14).
+
+`visibility` and `downloads` are independent. Anyone can read a public node of a public publisher, also when its `downloads` is `restricted`; its image is then for the publisher's members and the people the publisher gave access to the node. No field of a manifest opens or closes a download. `metadata.license` is a label (node-manifest.md section 9.1): at the first publish of a node it decides the value `downloads` starts with (§5.1), and nothing after that.
 
 ## 3. Authentication
 
@@ -148,17 +158,18 @@ PAT scopes:
 
 | Scope | Allows |
 |---|---|
+| `read` | Identify its user on reads (below) and on image pulls through the OCI proxy (§12.1), and nothing else. It is the scope for a server that pulls images (§12.2). |
 | `publish:read` | Read the member list of a publisher the user belongs to (§5.5). |
 | `publish:write` | Publish a version (§5.1), update node metadata (§5.2), yank a version (§5.3), push and delete images through the OCI proxy (§12.3). |
-| `org:admin` | Update a publisher (§5.6), add, change and remove members (§5.5), delete a yanked version (§5.3), submit, read and withdraw a verification request (§11.3, §11.4), mint, list and revoke licence tokens (§11.6). |
+| `org:admin` | Update a publisher (§5.6), add, change and remove members (§5.5), delete a yanked version (§5.3), submit, read and withdraw a verification request (§11.3, §11.4). |
 
-A scope names a kind of action, not a publisher. A token acts for its user, and only within the user's membership: a scope grants nothing the user's role on the publisher (§5.5) does not. `publish:write` needs the `publisher`, `admin` or `owner` role there; `org:admin` needs `admin` or `owner`.
+A scope names a kind of action, not a publisher. A token acts for its user: a scope grants nothing that the user's role on the publisher (§5.5), or the access a publisher gave the user (§2.1), does not. `publish:write` needs the `publisher`, `admin` or `owner` role there; `org:admin` needs `admin` or `owner`.
 
-A token with any scope reads the user's own record and memberships (§6). A token also identifies its user on the read endpoints of §4, so a member's token opens the private publishers the user belongs to (§2.1).
+A token with any scope reads the user's own record and memberships (§6). It also identifies its user on the read endpoints of §4, on the comparison of two versions (§17.2) and on image pulls (§12.1), so it opens what the user can see and download (§2.1).
 
-These requests take a session and refuse a PAT with `403 FORBIDDEN`: creating a publisher (§5.4), creating, listing and revoking tokens (this section, §6), and listing the licence tokens issued to the user (§11.6).
+These requests take a session and refuse a PAT with `403 FORBIDDEN`: creating a publisher (§5.4), and creating, listing and revoking tokens (this section, §6).
 
-The registry operator is not a scope. A registry names its operator accounts in its own configuration (Appendix B gives one operator's). The tier change (§11.2) and a `catalog` licence token (§11.6) need an operator account on top of what the request otherwise needs. The verification queue (§11.5) and the audit logs (§13.5) take a session or any PAT of an operator account.
+The registry operator is not a scope. A registry names its operator accounts in its own configuration (Appendix B gives one operator's). The tier change (§11.2) needs an operator account on top of what the request otherwise needs. The verification queue (§11.5) and the audit logs (§13.4) take a session of an operator account, or a PAT of one with any scope but `read`.
 
 ### 3.3 Bearer header
 
@@ -166,8 +177,6 @@ A request authenticated by a token:
 ```
 Authorization: Bearer <pat>
 ```
-
-A read request MAY carry a licence token in the same header instead (§2.1, §11.6).
 
 ### 3.4 Anonymous
 
@@ -212,6 +221,8 @@ Response:
       "role": "transform",
       "tags": ["compositor", "video", "gpu", "graphics"],
       "license_tier": 0,
+      "visibility": "public",
+      "downloads": "public",
       "latest_version": "0.1.1",
       "versions_count": 1,
       "published_at": "2026-04-22T18:00:00Z",
@@ -233,17 +244,19 @@ Response:
 | `description` | `spec.ui.shortDescription` of the latest published version, or its `metadata.description`. A publisher can edit it (§5.2). |
 | `tags` | `metadata.tags` and `spec.ui.tags` together. A publisher can edit them (§5.2). |
 | `license_tier` | The run-time entitlement model of `spec.license.entitlement.model`, as a number: `0` for `none` or no entitlement block, `1` for `byol`, `2` for `dsl`. |
+| `visibility` | The node's own visibility (§2.1). A private publisher hides its nodes whatever their own visibility. |
+| `downloads` | Who can download the node's image, `public` or `restricted` (§2.1). |
 | `latest_version` | The highest version that is not yanked. `null` when every version is yanked. |
 | `versions_count` | The node's versions, yanked ones included. A deleted version is not counted (§5.3). |
 | `published_at` | When `latest_version` was published. |
 | `url` | The node's page on the registry's website. |
 | `publisher_tier` | The publisher's tier (§11). |
 
-The list holds sub-chains and airchains as well as nodes, and `kind` says which an item is. §5.7 says what `display_name`, `description`, `role`, `tags` and `license_tier` hold for a sub-chain and for an airchain.
+The list holds sub-chains and airchains as well as nodes, and `kind` says which an item is. §5.7 says what `display_name`, `description`, `role`, `tags`, `license_tier` and `downloads` hold for a sub-chain and for an airchain.
 
 When another page exists, the response also carries `Link: <url>; rel="next"` (§8).
 
-With `format=csv` the body is the same page as CSV with a header row. The columns are `ref`, `publisher`, `publisher_tier`, `name`, `display_name`, `description`, `role`, `tags`, `license_tier`, `latest_version`, `versions_count`, `published_at`, `url`. Tags are joined with `;`.
+With `format=csv` the body is the same page as CSV with a header row. The columns are `ref`, `publisher`, `publisher_tier`, `name`, `display_name`, `description`, `role`, `tags`, `license_tier`, `visibility`, `downloads`, `latest_version`, `versions_count`, `published_at`, `url`. Tags are joined with `;`.
 
 ### 4.2 Node detail
 
@@ -270,6 +283,8 @@ Response:
   "tags": ["compositor", "video"],
   "role": "transform",
   "license_tier": 0,
+  "visibility": "public",
+  "downloads": "public",
   "latest_version": "0.1.1",
   "versions": [
     {
@@ -287,7 +302,7 @@ Response:
 }
 ```
 
-`long_description` is Markdown, from `spec.ui.longDescription`. `homepage_url` is the publisher's homepage. `versions` lists every version, highest first, yanked ones included with `yanked: true`; a deleted version is not listed (§5.3). Each entry's `url` is the version manifest (§4.3) and its `manifest_digest` is defined in §16.
+`long_description` is Markdown, from `spec.ui.longDescription`. `homepage_url` is the publisher's homepage. `visibility` is the node's own, and `downloads` says who can download its image (§2.1). `versions` lists every version, highest first, yanked ones included with `yanked: true`; a deleted version is not listed (§5.3). Each entry's `url` is the version manifest (§4.3) and its `manifest_digest` is defined in §16.
 
 An unknown node, and one the caller cannot see, answer `404 NOT_FOUND`.
 
@@ -338,7 +353,7 @@ The first and the third are the same resource under two paths: the `@{version}` 
 
 Content-Type: `application/yaml` or `application/json`. The YAML is the document as the publisher sent it; a manifest published as JSON is served as YAML written from it.
 **Headers:**
-- `Cache-Control: public, max-age=86400, immutable` (manifest content is immutable per version; the one-day lifetime bounds how long a cache serves a version after its delete, §5.3)
+- `Cache-Control: public, max-age=86400, immutable` (manifest content is immutable per version; the one-day lifetime bounds how long a cache serves a version after its delete, §5.3). A response that only the caller's credentials opened is `private, no-store` (§14)
 - `ETag: "<manifest_digest>"`, for example `"sha256:<hex>"`, the same for the YAML and the JSON
 - `X-Airchain-Schema-Version: 0.1` (the manifest schema version the server
   validated the manifest against; independent of the `/v1` API path)
@@ -542,7 +557,7 @@ The node's versions alone, highest first, for a client that follows a node witho
 }
 ```
 
-A yanked version is listed with `yanked: true` and the time of the yank. A deleted version is not listed (§5.3). `total` is the number of items in this response. An unknown node, and a node of a private publisher, answer `404 NOT_FOUND`.
+A yanked version is listed with `yanked: true` and the time of the yank. A deleted version is not listed (§5.3). `total` is the number of items in this response. A member of the publisher, and a person the publisher gave access to the node (§2.1), can list the versions of a private node and of a private publisher's nodes. An unknown node, and one the caller cannot see, answer `404 NOT_FOUND`.
 
 ### 4.10 Activity
 
@@ -651,7 +666,11 @@ A registry MUST accept a manifest of up to 256 KiB (262144 bytes), measured on t
 10. Apply the registry's quality gates, if any (§10).
 11. For a node, probe the image named by `spec.provisioning.image`: an unauthenticated `HEAD` for its manifest at the image's own registry, with a 5 second limit. When the image names this registry's own host, the registry looks for it in its own store instead (§12.3), and finds an image pushed under that name and reference on the first publish of the name as on any later one. The probe is advisory. A failed probe adds a warning and never blocks the publish.
 
-The first version published under a name creates the node. Each publish sets the node's display name, description, long description, role, licence tier and tags from the new manifest (§4.1).
+The first version published under a name creates the node. The query parameter `visibility`, `public` or `private`, gives the new node its visibility (§2.1); without it the node is `public`. On a later version the parameter changes nothing: when it differs from the node's visibility, the registry refuses the publish with `409 CONFLICT` and the detail code `VISIBILITY_MISMATCH`. The node's visibility changes through §5.2 alone.
+
+The first version of a node also sets its `downloads` (§2.1): `public` when `metadata.license.kind` is `free`, or when `metadata.license` is a string that is the SPDX identifier of an OSI-approved licence, and `restricted` otherwise. A later version leaves `downloads` as it is, whatever its licence. No parameter of the publish sets it; it changes through §5.2 alone.
+
+Each publish sets the node's display name, description, long description, role, licence tier and tags from the new manifest (§4.1).
 
 **Success (201 Created):**
 ```json
@@ -661,6 +680,8 @@ The first version published under a name creates the node. Each publish sets the
   "publisher": "acme",
   "name": "compositor",
   "version": "0.1.2",
+  "visibility": "public",
+  "downloads": "public",
   "manifest_url": "https://registry.example/api/v1/nodes/acme/compositor@0.1.2/manifest.yaml",
   "manifest_digest": "sha256:...",
   "published_at": "2026-04-25T12:00:00.000Z",
@@ -672,16 +693,16 @@ The first version published under a name creates the node. Each publish sets the
 }
 ```
 
-`url` is optional. When present, it is the document's page on the registry's website, and its path is the registry's own. `warnings` is always present. It holds an `OCI_IMAGE_UNREACHABLE` entry (`code`, `message`) for an image the probe could not reach, then the quality-gate warnings (§10.3).
+`visibility` and `downloads` are the node's own (§2.1). `url` is optional. When present, it is the document's page on the registry's website, and its path is the registry's own. `warnings` is always present. It holds an `OCI_IMAGE_UNREACHABLE` entry (`code`, `message`) for an image the probe could not reach, then the quality-gate warnings (§10.3).
 
 `image_digest` is in the response to the publish of a media function. It is the OCI digest (`sha256:<hex>`) of the image the registry held as `<publisher>/<name>:<version>` in its own store (§12.3) when the version was published, and `null` when it held no such image or could not read it. The registry records it with the version. A sub-chain or an airchain has no image, and the response to its publish has no `image_digest`.
 
 **Failure modes:**
-- `400 MALFORMED_REQUEST`: malformed YAML/JSON, or a body that is not a manifest object
+- `400 MALFORMED_REQUEST`: malformed YAML/JSON, a body that is not a manifest object, or a `visibility` other than `public` and `private`
 - `401 UNAUTHORIZED`: no auth
 - `403 FORBIDDEN`: a token without `publish:write`, a user who is not a member of `<publisher>` with a role that may publish, or a `commercial` node from a publisher that is not verified
 - `404 NOT_FOUND`: publisher doesn't exist (must create publisher first)
-- `409 CONFLICT`: version already exists or was deleted, or proposed version ≤ the highest published
+- `409 CONFLICT`: version already exists or was deleted, or proposed version ≤ the highest published; with `VISIBILITY_MISMATCH`, the `visibility` sent is not the node's
 - `413 MANIFEST_TOO_LARGE`: the manifest is larger than the registry accepts
 - `422 MANIFEST_INVALID`: an unsupported schema version, schema validation failed, an airchain lacks metadata a registry requires (§5.7), the manifest has no canonical form, or its identity does not match the URL; details in error body (§7)
 - `422 QUALITY_GATE_FAILED`: a quality gate failed (§10.3)
@@ -701,9 +722,11 @@ Body, a partial JSON merge:
 }
 ```
 
-Allowed fields: `description` (string), `long_description` (string or `null`), `tags` (array of strings), `homepage_url` (string or `null`). At least one is required. Manifest content stays immutable per version.
+Allowed fields: `description` (string), `long_description` (string or `null`), `tags` (array of strings), `visibility` (`public` or `private`, §2.1), `downloads` (`public` or `restricted`, §2.1; for a node only), `homepage_url` (string or `null`). At least one is required. Manifest content stays immutable per version.
 
-`homepage_url` is kept on the publisher: a registry holds one homepage per publisher, and setting it here sets it for every node of that publisher. The next publish sets `description`, `long_description` and `tags` again from the new manifest (§5.1).
+`homepage_url` is kept on the publisher: a registry holds one homepage per publisher, and setting it here sets it for every node of that publisher. The next publish sets `description`, `long_description` and `tags` again from the new manifest (§5.1). It leaves `visibility` and `downloads` as they are.
+
+A change of `visibility` or `downloads` takes effect on the next request and is written to the publisher's audit log (§13.1). Setting a node `private`, or its downloads `restricted`, does not recall what others have already pulled.
 
 Requires `publish:write` and a role that may publish. Returns `200`:
 
@@ -715,11 +738,13 @@ Requires `publish:write` and a role that may publish. Returns `200`:
   "description": "...",
   "long_description": "Updated rendered description...",
   "tags": ["new-tag", "...existing..."],
+  "visibility": "public",
+  "downloads": "public",
   "homepage_url": "https://acme.example"
 }
 ```
 
-**Failure modes:** `400 MALFORMED_REQUEST` (no allowed field, a field of the wrong type, or a ref with a version), `401 UNAUTHORIZED`, `403 FORBIDDEN`, `404 NOT_FOUND` (unknown publisher or node).
+**Failure modes:** `400 MALFORMED_REQUEST` (no allowed field, a field of the wrong type, `downloads` for a sub-chain or an airchain, or a ref with a version), `401 UNAUTHORIZED`, `403 FORBIDDEN`, `404 NOT_FOUND` (unknown publisher or node).
 
 ### 5.3 Yank a version
 
@@ -752,7 +777,7 @@ A publisher MAY delete a version it has yanked. Requires `org:admin` and the `ad
 - After a delete, every request that names that exact version answers `410 VERSION_DELETED`: `/v1/resolve` with an exact ref (§4.5), the version manifest (§4.3), the manifest download (§4.4) and a yank (above). A platform that holds a file pinning the version learns from the code why the ref stopped resolving. A range, a partial wildcard or `@latest` resolves as if the version had never been published.
 - The version number is never published again. A publish of it is refused with `409 CONFLICT` (§5.1).
 - Lists of versions (§4.2, §4.9) do not show a deleted version, and `versions_count` (§4.1) does not count it.
-- The delete is written to the audit log (§13.3).
+- The delete is written to the audit log (§13.2).
 - A delete does not recall a copy. Manifests are served as immutable (§4.4, §14), so a manifest fetched earlier may live on in a client's cache, a CDN or a runtime's own manifest cache for as long as that cache keeps it.
 
 **Failure modes:**
@@ -814,7 +839,7 @@ A member has one role:
 | Role | May |
 |---|---|
 | `publisher` | Publish, update node metadata and yank; read the member list. |
-| `admin` | Everything a `publisher` may, and: update the publisher, manage members, delete a yanked version, request verification, manage licence tokens. |
+| `admin` | Everything a `publisher` may, and: update the publisher, manage members, delete a yanked version, request verification. |
 | `owner` | The role of the user who created the publisher. It carries the rights of `admin`. |
 
 `username` is the user's name at the registry's identity provider (Appendix B).
@@ -907,8 +932,8 @@ discriminator:
 - **Responses.** Every response that identifies a document carries
   `"kind": "Node"`, `"kind": "Subchain"` or `"kind": "Airchain"`: a node
   list item (§4.1), node detail (§4.2), resolve (§4.5), a search hit
-  (§4.6) and the publish response (§5.1). `role` and `license_tier` are
-  `null` for a sub-chain and for an airchain. An airchain has no
+  (§4.6) and the publish response (§5.1). `role`, `license_tier` and
+  `downloads` are `null` for a sub-chain and for an airchain. An airchain has no
   `spec.ui`: its `display_name` is its `metadata.name`, its `description`
   is its `metadata.description`, its `tags` are its `metadata.tags` and
   its `long_description` is `null`.
@@ -932,13 +957,14 @@ discriminator:
 - **Required entitlements.** A response that identifies a sub-chain
   version or an airchain version carries `required_entitlements`: one
   entry per product in its expansion, at any depth, whose manifest needs
-  an entitlement (airchain-spec.md Part 9 §"Licensing and health"), as
+  a run-time entitlement or an agreement with its publisher
+  (airchain-spec.md Part 9 §"Licensing and health"), as
   `{ "ref": "<publisher>/<name>",
   "model": "byol" | "dsl" | "commercial" | "unspecified" }`. The
   expansion of an airchain is its own nodes and, through its sub-chain
   instances, the nodes each instance expands to, for a published
   sub-chain and for a local definition alike. The list is empty when no
-  product needs an entitlement. The registry computes it at publish time
+  product needs either. The registry computes it at publish time
   from the versions the refs resolve to on that registry; it is
   informative, since a consuming runtime resolves the refs again (Part 9
   §"Resolution").
@@ -968,6 +994,8 @@ same headers, and the airchain file as the body. The registry answers
   "publisher": "example",
   "name": "quickstart",
   "version": "0.1.0",
+  "visibility": "public",
+  "downloads": null,
   "manifest_url": "https://registry.example/api/v1/nodes/example/quickstart@0.1.0/manifest.yaml",
   "manifest_digest": "sha256:...",
   "published_at": "2026-04-25T12:00:00.000Z",
@@ -990,6 +1018,8 @@ Its node list item (§4.1):
   "role": null,
   "tags": ["quickstart", "demo", "test-pattern", "record", "mxl"],
   "license_tier": null,
+  "visibility": "public",
+  "downloads": null,
   "latest_version": "0.1.0",
   "versions_count": 1,
   "published_at": "2026-04-25T12:00:00.000Z",
@@ -1009,7 +1039,7 @@ GET /v1/me/tokens
 DELETE /v1/me/tokens/{id}
 ```
 
-Creating a token is in §3.2 and `/v1/me/licenses` in §11.6.
+Creating a token is in §3.2.
 
 **`/v1/me`** takes a session or a PAT with any scope:
 
@@ -1100,7 +1130,6 @@ Error codes:
 | `MANIFEST_TOO_LARGE` | 413 | Manifest larger than the registry accepts (§5.1) |
 | `RATE_LIMITED` | 429 | Rate limit (see §9) |
 | `INTERNAL_ERROR` | 500 | Server-side fault |
-| `LICENSE_INVALID`, `LICENSE_REVOKED`, `LICENSE_EXPIRED`, `LICENSE_SCOPE_MISMATCH` | 401 | A licence token failed verification (§11.6) |
 
 `NODE_NOT_FOUND` and `VERSION_NOT_FOUND` are the answers of the requests that name one version: resolve (§4.5), the version manifest (§4.3), the manifest download (§4.4) and the delete of a yanked version (§5.3). Every other request answers a missing publisher, node or version with `NOT_FOUND`.
 
@@ -1112,12 +1141,13 @@ Some errors refine their code with a `code` in a `details` entry:
 | `ALREADY_VERIFIED` | `403 FORBIDDEN` | A verification request for a publisher that is verified (§11.3). |
 | `REQUEST_PENDING` | `409 CONFLICT` | A verification request while another is pending (§11.3). |
 | `KIND_MISMATCH` | `409 CONFLICT` | A publish of a `kind` other than the name's kind (§5.7). |
+| `VISIBILITY_MISMATCH` | `409 CONFLICT` | A publish whose `visibility` is not the node's (§5.1). |
 
-Three responses do not use this shape. A failed licence verification adds `"valid": false` beside `code` (§11.6). The health check answers `503` with its own body (§17.3). The OCI proxy uses the error shape of the OCI Distribution Specification (§12).
+Two responses do not use this shape. The health check answers `503` with its own body (§17.3). The OCI proxy uses the error shape of the OCI Distribution Specification (§12).
 
 ## 8. Pagination
 
-Cursor-based, for the node list (§4.1), members (§5.5), a user's tokens (§6), licence tokens (§11.6), the verification queue (§11.5) and the audit logs (§13.5). A response returns `next_cursor` (or `null`). To fetch the next page, pass `?cursor=<value>`. A cursor is opaque. A cursor the registry cannot read is ignored, and the list starts from its beginning.
+Cursor-based, for the node list (§4.1), members (§5.5), a user's tokens (§6), the verification queue (§11.5) and the audit logs (§13.4). A response returns `next_cursor` (or `null`). To fetch the next page, pass `?cursor=<value>`. A cursor is opaque. A cursor the registry cannot read is ignored, and the list starts from its beginning.
 
 ```json
 "next_cursor": "eyJhZnRlcl9pZCI6Im4xMjMifQ",
@@ -1129,10 +1159,10 @@ Cursor-based, for the node list (§4.1), members (§5.5), a user's tokens (§6),
 ```
 
 - `next_cursor` appears at the top level of every cursor-paginated response.
-- The node list, members, tokens and licence tokens also carry `pagination`, with the same `next_cursor`. `prev_cursor` is always `null`: lists are read forwards.
+- The node list, members and tokens also carry `pagination`, with the same `next_cursor`. `prev_cursor` is always `null`: lists are read forwards.
 - `total_count` is on the node list only. It is the number of nodes that match the filters, whatever the page, and is best-effort.
 - When another page exists, the response carries `Link: <url>; rel="next"` (RFC 8288), the request URL with the next cursor. The header is absent on the last page.
-- `per_page` is 1 to 100; the audit logs take up to 200 (§13.5). The default is 20 on the node list and 50 elsewhere.
+- `per_page` is 1 to 100; the audit logs take up to 200 (§13.4). The default is 20 on the node list and 50 elsewhere.
 
 Search (§4.6) pages by `limit` and `offset`. The lists of versions (§4.9), tags (§4.8) and activity (§4.10) take a `limit` and return one page. The publisher list (§4.7) is not paginated.
 
@@ -1145,7 +1175,6 @@ A registry limits requests by class. The classes:
 | Anonymous read | client IP address | Every endpoint of §4, and the validate and compare tools (§17.1, §17.2), whether or not the request carries credentials. |
 | Token | personal access token | Every request a PAT authenticates on an endpoint that needs authentication. |
 | Session | user | Every request a session authenticates on an endpoint that needs authentication. |
-| Licence verification | client IP address | `POST /v1/license/verify` (§11.6). |
 
 The health check (§17.3), the service description (§17.4) and pulls through the OCI proxy (§12.1) are not counted.
 
@@ -1305,7 +1334,7 @@ Every publisher carries a `verified: boolean` (§4.7), a `tier` field
 and a self-serve verification request queue.
 
 **Verification.** A publisher is verified when the registry has checked
-it against the published verification criteria (§11.7), which are open to
+it against the published verification criteria (§11.6), which are open to
 every publisher. A new publisher is not verified. `verified` becomes
 `true` when the registry operator approves a verification request
 (§11.5), and in no other way.
@@ -1512,196 +1541,9 @@ reason on the request row. It returns `200` with `{ id, publisher_id, status, re
 
 A request that is not `pending` cannot be approved or rejected (`409 CONFLICT`). An unknown `id` is `404 NOT_FOUND`.
 
-The three requests of this section, and the audit log requests of §13.5, answer `404 NOT_FOUND` to a caller who is not a registry operator, signed in or not.
+The three requests of this section, and the audit log requests of §13.4, answer `404 NOT_FOUND` to a caller who is not a registry operator, signed in or not.
 
-### 11.6 Licence tokens
-
-Licence tokens are publisher-minted credentials a customer presents to
-the OCI proxy (§12) or to the verification endpoint to authorize
-pulling a `commercial` or `unspecified` node. They are the acquisition
-gate only; a run-time lease is a different thing
-([`licensing-profile.md`](./licensing-profile.md)). Format:
-
-```
-airchain_lic_<base32(32 random bytes)>
-```
-
-The base32 is lower case and unpadded. Plaintext is shown ONCE on mint; the registry stores SHA-256 of the
-full plaintext plus a short prefix, the first 24 characters, for UI display.
-
-Three scope kinds:
-
-| `scope_kind` | Unlocks |
-|---|---|
-| `node` | One specific `<publisher>/<name>` node. |
-| `publisher` | Every node under one publisher. |
-| `catalog` | Every node on the registry. Minted only by the registry operator (§3.2), for runtime bootstrap cases. |
-
-A licence token sent as `Authorization: Bearer` on a read request also opens a private publisher that minted it (§2.1).
-
-#### Mint a licence token
-
-```
-POST /v1/publishers/{publisher}/licenses
-Authorization: Bearer <pat>
-Content-Type: application/json
-
-{
-  "scope_kind": "node",
-  "node_ref": "acme/transcription",
-  "issued_to_email": "buyer@example.com",
-  "issued_to_name": "Acme Broadcasting",
-  "expires_at": "2027-01-01T00:00:00Z"
-}
-```
-
-| Field | Required | Notes |
-|---|---|---|
-| `scope_kind` | yes | `node`, `publisher` or `catalog`. |
-| `node_ref` | when `scope_kind` is `node` | `<publisher>/<name>`, a node of this publisher. Not allowed with another scope kind. |
-| `issued_to_email` | yes | The customer's email address. |
-| `issued_to_name` | no | |
-| `expires_at` | no | An ISO 8601 time in the future. Without it the token does not expire. |
-
-Returns `201 Created` with the plaintext token (shown ONCE):
-
-```json
-{
-  "id": "5e2d9a40-0c1b-4f7e-9d3a-2b1c0d9e8f7a",
-  "prefix": "airchain_lic_abcdefghijk",
-  "scope_kind": "node",
-  "node_ref": "acme/transcription",
-  "issued_to_email": "buyer@example.com",
-  "issued_to_name": "Acme Broadcasting",
-  "issued_to_user_id": null,
-  "issued_by_user_id": "0b0f7c1e-3d0a-4c58-9b1e-2f5d6a7b8c9d",
-  "expires_at": "2027-01-01T00:00:00.000Z",
-  "revoked_at": null,
-  "revoked_by_user_id": null,
-  "revocation_reason": null,
-  "status": "active",
-  "created_at": "2026-04-28T12:00:00.000Z",
-  "token": "airchain_lic_NNNNN...",
-  "publisher": "acme"
-}
-```
-
-`status` is `active`, `revoked` or `expired`. `issued_to_user_id` is set when a user of the registry has the email address the token was issued to.
-
-Auth: a member with the `admin` or `owner` role on the publisher (§5.5), through a
-session or a PAT with `org:admin` scope (§3.2). A `catalog` token also needs a registry operator (`403 FORBIDDEN` otherwise). Writes a
-`license_audit_log` row (`event: mint`, `outcome: ok`).
-
-**Failure modes:** `400 MALFORMED_REQUEST`, `401 UNAUTHORIZED`, `403 FORBIDDEN`, `404 NOT_FOUND` (unknown publisher, or `node_ref` names no node of it).
-
-#### List licence tokens (publisher admin)
-
-```
-GET /v1/publishers/{publisher}/licenses?{status,cursor,per_page}
-```
-
-Auth as for mint.
-
-Status filter: `active` (default), `revoked`, `expired`, `all`. Tokens are listed newest first, cursor-paginated (§8).
-Plaintext is never returned, only metadata + the short prefix: an item has the fields of the mint response without `token` and `publisher`.
-
-An `active` token that expires soon also carries `expires_warning` (see "Verify a licence token").
-
-#### Revoke a licence token
-
-```
-DELETE /v1/publishers/{publisher}/licenses/{id}
-Authorization: Bearer <pat>
-Content-Type: application/json
-
-{
-  "reason": "Subscription cancelled"
-}
-```
-
-Auth as for mint. The body is optional. Marks the token as revoked and returns `204 No Content`; revoking a revoked token answers the same. Subsequent `verify` / `use` against the
-token return `LICENSE_REVOKED`. Writes a `license_audit_log` row
-(`event: revoke`, `outcome: ok`). `404 NOT_FOUND` when the publisher has no token with this `id`.
-
-#### Verify a licence token
-
-```
-POST /v1/license/verify
-Content-Type: application/json
-
-{
-  "token": "airchain_lic_NNNNN...",
-  "node_ref": "acme/transcription"
-}
-```
-
-Or:
-
-```
-POST /v1/license/verify
-Authorization: Bearer airchain_lic_NNNNN...
-Content-Type: application/json
-
-{
-  "node_ref": "acme/transcription"
-}
-```
-
-The token comes from the `Authorization` header or from `token` in the body; the header wins when both are present. `node_ref` is optional and asks whether the token covers that node. A request with no token is `400 MALFORMED_REQUEST`.
-
-Anonymous-friendly: holding the token IS the credential; the response
-reveals only what the caller already knows. Success:
-
-```json
-{
-  "valid": true,
-  "scope_kind": "node",
-  "publisher": "acme",
-  "node_ref": "acme/transcription",
-  "expires_at": "2027-01-01T00:00:00.000Z",
-  "license": {
-    "kind": "commercial",
-    "summary": "Per-channel licence for live transcription.",
-    "terms_url": "https://acme.example/terms",
-    "contact": "sales@acme.example"
-  }
-}
-```
-
-`publisher` is the publisher that minted the token. `node_ref` is the node asked about, or `null`. With a `node_ref`, `license` is the `metadata.license` of the node's latest version that is not yanked: its `kind`, `summary`, `terms_url` and `contact`. Without one, `kind` is `commercial`, `summary` names the publisher, `terms_url` is the publisher's homepage and `contact` is the address the token was issued to.
-
-A token that expires within the registry's warning period (Appendix B gives one operator's) also carries:
-
-```json
-"expires_warning": {
-  "code": "EXPIRES_SOON",
-  "message": "Token expires in 9 days — re-issue before the deadline",
-  "days_remaining": 9
-}
-```
-
-Failure modes (HTTP 401 with the standard error envelope from §7, and `"valid": false` beside `code`):
-
-| Code | Meaning |
-|---|---|
-| `LICENSE_INVALID` | No token hashes to it. |
-| `LICENSE_REVOKED` | Token row exists but has `revoked_at` set. |
-| `LICENSE_EXPIRED` | Token row exists, `expires_at` < now. |
-| `LICENSE_SCOPE_MISMATCH` | Token doesn't authorize the requested `node_ref`, or `node_ref` names no node. |
-
-Writes a `license_audit_log` row (`event: verify`, outcome from the
-table above).
-
-#### List my licence tokens (customer-side)
-
-```
-GET /v1/me/licenses?{status,cursor,per_page}
-```
-
-Takes a session (§3.2). The tokens issued to the user: those whose `issued_to_user_id` is the user, and those whose `issued_to_email` is the user's email address. Status filter as for the publisher's list; the default is `all`. Returns metadata only (no plaintext) so a
-customer's UI can show "you have access to X publishers": `id`, `prefix`, `publisher`, `scope_kind`, `node_ref`, `issued_to_email`, `issued_to_name`, `expires_at`, `revoked_at`, `revocation_reason`, `status`, `created_at`, and `expires_warning` when it applies.
-
-### 11.7 Verification criteria
+### 11.6 Verification criteria
 
 A publisher is verified when it meets every criterion below. The criteria are objective checks, the same for every publisher. Payment and sponsorship play no part, and nothing outside this list is considered.
 
@@ -1716,10 +1558,10 @@ The operator decides requests (§11.3) in the order received. A refusal states w
 
 A registry MAY expose an OCI Distribution Spec v2 read+push surface
 at `/v2/...` so container engines and tools (Docker, BuildKit, `oras`,
-Kubernetes image-pull secrets) can pull licensed container images directly from
+Kubernetes image-pull secrets) can pull container images directly from
 the registry, without a separate OCI registry in front. The
-proxy verifies the licence token at the door and streams the bytes from
-its blob store.
+proxy checks at the door who may download the image (§2.1) and streams
+the bytes from its blob store.
 
 A repository is `<publisher>/<node>`, exactly two segments. Every `/v2` response carries `Docker-Distribution-API-Version: registry/2.0` and `X-Request-ID`. An error has the shape of the OCI Distribution Specification, not the envelope of §7:
 
@@ -1741,48 +1583,48 @@ GET  /v2/<publisher>/<node>/blobs/<digest>             fetch blob (streamed)
 (`sha256:<hex>`). `<digest>` for blobs is always the `sha256:<hex>`
 content-address.
 
-Free-licensed nodes (`metadata.license.kind: free`) allow anonymous
-pulls; commercial / unspecified nodes require a valid in-scope licence
-token at the `Authorization` header. The posture is read from the node's latest version. A node whose latest manifest declares no posture is treated as `unspecified`.
+Who can pull follows from the node's `visibility` and `downloads` (§2.1), and not from its licence. A node that anyone can see and whose `downloads` is `public` allows anonymous pulls. Every other image needs valid credentials: a personal access token with any scope, in either form of §12.2. With them:
 
-A member of the publisher reads that publisher's images with a personal access token, whatever the image's licence. The token may have any scope, and it travels in either form of §12.3. An image of a private publisher answers `404 NAME_UNKNOWN` to anyone who cannot see the publisher (§2.1), exactly as an unknown name does.
+- A member of the publisher, and a person the publisher gave access to the node, can pull.
+- Anyone else can pull when they can see the node and its `downloads` is `public`. When they can see it and its `downloads` is `restricted`, the answer is `403 DENIED`.
+- When they cannot see the node, the answer is `404 NAME_UNKNOWN`, exactly as for an unknown name.
+
+A pull without valid credentials is answered `401` with the challenge of §12.2 for every name that does not allow anonymous pulls, whether the name is restricted, private, unknown or not published, so a client offers its credentials and learns nothing about the name.
 
 | Answer | When |
 |---|---|
-| `401 UNAUTHORIZED`, with the challenge of §12.2 | A token is needed and is missing, malformed, unknown, revoked or expired. |
-| `403 DENIED` | The token is valid and does not cover the node. |
-| `404 NAME_UNKNOWN` | No media function is published under the name. This holds for a name whose image was pushed before its first publish (§12.3), and for a sub-chain or an airchain. A private publisher's image answers the same to a caller who cannot see the publisher. |
+| `401 UNAUTHORIZED`, with the challenge of §12.2 | The credentials are missing, malformed, unknown, revoked or expired, and the name does not allow anonymous pulls. The answer is the same for a restricted, a private, an unknown and an unpublished name. |
+| `403 DENIED` | The credentials are valid and the caller can see the node. Its `downloads` is `restricted`, and the caller is neither a member of the publisher nor a person the publisher gave access to the node. |
+| `404 NAME_UNKNOWN` | The credentials are valid, and no media function is published under the name. This holds for a name whose image was pushed before its first publish (§12.3), and for a sub-chain or an airchain. A private publisher's image, and a private node's, answers the same to a caller who cannot see the node. |
 | `404 MANIFEST_UNKNOWN`, `404 BLOB_UNKNOWN` | The node is known; the image manifest or blob is not stored. |
 | `400 NAME_INVALID` | The path is not a repository of two segments, or a reference or digest is malformed. |
 | `405 UNSUPPORTED` | An operation of the OCI specification that the proxy does not serve, such as a tag list. |
 | `503 DENIED` | The proxy is switched off or has no blob store. |
 
-The ping answers `200` to a request that carries a valid licence token or a valid personal access token, and `401` with the challenge to any other, so a container engine offers its credentials. A `docker login` with a personal access token as the password succeeds on it, and the engine then pushes with that token (§12.3).
+The ping answers `200` to a request that carries a valid personal access token, and `401` with the challenge to any other, so a container engine offers its credentials. A `docker login` with a personal access token as the password succeeds on it, and the engine then pulls, and pushes (§12.3), with that token.
 
-### 12.2 Licence token as Docker credential
+### 12.2 Credentials
 
-The CLI's `airchain license accept <token>` writes the licence
-token plaintext into `~/.docker/config.json` as a Basic-auth
-credential. Docker daemons / BuildKit / oras then send it as
-`Authorization: Basic <base64(license:<plaintext>)>` on every `/v2/`
-request, with no separate token exchange.
+The proxy takes a personal access token (§3.2) in the `Authorization`
+header, in either form:
 
-The proxy accepts both:
-
-- `Authorization: Basic <base64(username:password)>`: username
-  ignored (the CLI writes `"license"`); password is the licence token
-  plaintext.
-- `Authorization: Bearer <plaintext>`: works with `oras --header`
+- `Authorization: Basic <base64(username:password)>`: the password is
+  the token, and the username is ignored. This is what an OCI client
+  sends after the Basic challenge below, for example after
+  `docker login <registry-host>` with the token as the password.
+- `Authorization: Bearer <token>`: works with `oras --header`
   style clients and custom Docker credential helpers.
 
 On 401 the proxy emits a `WWW-Authenticate: Basic realm="<registry-host>"`
 challenge. A Bearer challenge would send Docker into a token-exchange
 flow this API does not define.
 
-A runtime that pulls the image of a `commercial` or `unspecified` node
-through the proxy presents the licence token the same way. It keeps the
-token in its own configuration (on Kubernetes, an image-pull secret); an
-airchain file never carries it (airchain-spec.md Part 5 rule 10).
+A server that pulls images, for example a Kubernetes cluster with an
+image-pull secret, presents a token the same way. The customer creates
+the token in their own account, with the `read` scope (§3.2), and keeps
+it in the server's own configuration. The publisher gives that person
+access (§2.1) and never hands out a secret. An airchain file never
+carries a credential (airchain-spec.md Part 5 rule 10).
 
 ### 12.3 Push
 
@@ -1803,17 +1645,9 @@ DELETE /v2/<pub>/<name>/blobs/<digest>                 delete blob
 
 Every request in this list needs a personal access token with the
 `publish:write` scope (§3.2), or a session, from a user whose role on
-`<pub>` may publish (§5.5). A personal access token travels in the
-`Authorization` header in either form:
-
-- `Authorization: Basic <base64(username:password)>`: the password is
-  the token, and the username is ignored. This is what an OCI client
-  sends after the Basic challenge of §12.2, for example after
-  `docker login <registry-host>` with the token as the password.
-- `Authorization: Bearer <token>`.
-
-A licence token is a read-only credential. A push that presents one,
-in either form, answers `401`.
+`<pub>` may publish (§5.5). A personal access token travels in either
+form of §12.2. A valid token without that scope, a `read` token for
+example, answers `403 DENIED`.
 
 An image MAY be pushed before its media function is published, so that
 the image is in place when the manifest that names it is published. A
@@ -1822,10 +1656,10 @@ document is published under `<name>`, or when `<name>` is a media
 function. A sub-chain or an airchain takes no image: a push to its name
 answers `403 DENIED`.
 
-A pull of `<pub>/<name>` answers `404 NAME_UNKNOWN` while no media
-function is published under `<name>`, even when an image was pushed
-there (§12.1). Once the media function is published, the image is
-served under the rules of §12.1. The probe of §5.1 step 11 finds an
+A pull of `<pub>/<name>` with valid credentials answers `404 NAME_UNKNOWN`
+while no media function is published under `<name>`, even when an image
+was pushed there; without them it answers `401` (§12.1). Once the
+media function is published, the image is served under the rules of §12.1. The probe of §5.1 step 11 finds an
 image this registry holds for that name and reference, on the first
 publish of the name too.
 
@@ -1857,7 +1691,7 @@ Any object store with get, head and put operations serves.
 
 ## 13. Audit logs
 
-A registry keeps three append-only audit logs beside its operational data.
+A registry keeps two append-only audit logs beside its operational data.
 They are described here as tables; the storage is the registry's. Every row is best-effort (a failed insert logs to stderr but does NOT
 fail the calling request: auditing is a side channel, never a gate
 on the operational path).
@@ -1869,6 +1703,8 @@ Records publisher-level state changes. Event vocabulary:
 | Event | When written |
 |---|---|
 | `visibility_change` | Publisher `visibility` flipped between `public` and `private`. |
+| `node_visibility_change` | A node's `visibility` flipped between `public` and `private` (§5.2). The states carry `node_ref` and `visibility`. |
+| `node_downloads_change` | A node's `downloads` flipped between `public` and `restricted` (§5.2). The states carry `node_ref` and `downloads`. |
 | `tier_change` | Publisher `tier` flipped (`community` → `verified`, etc.). |
 | `verification_requested` | Publisher submitted a verification request. |
 | `verification_withdrawn` | Publisher withdrew an open request. |
@@ -1878,22 +1714,7 @@ Records publisher-level state changes. Event vocabulary:
 Each row stores `before_state` and `after_state` JSON objects scoped to
 the field that changed, plus the `actor_user_id` and `request_id`.
 
-### 13.2 `license_audit_log`
-
-Records the licence-token lifecycle. Event × outcome combinations:
-
-| Event | Possible outcomes |
-|---|---|
-| `mint` | `ok` |
-| `verify` | `ok`, `denied_revoked`, `denied_expired`, `denied_scope_mismatch`, `denied_invalid` |
-| `revoke` | `ok` |
-| `use` | `ok`, `denied_invalid` |
-
-`use` rows are written by the OCI proxy on every `/v2/` pull of a manifest or a blob, and by a read of a node, a version or a publisher that a licence token opened (§2.1). A pull of a free node is a `use` row with no token. `verify` rows are written by `POST
-/v1/license/verify` (programmatic verification). A row for a denied request
-MAY carry no token (`token_id: NULL`).
-
-### 13.3 `publish_audit_log`
+### 13.2 `publish_audit_log`
 
 Records these outcomes of `POST /v1/nodes/{publisher}/{name}/versions`, and
 every delete of a version (§5.3):
@@ -1910,19 +1731,18 @@ every delete of a version (§5.3):
 Rows store the `actor_user_id`, the `node_ref`, the `request_id` and,
 once the manifest has been read, the requested `version_text`.
 
-### 13.4 Retention
+### 13.3 Retention
 
 Rows are appended and never updated or deleted. Retention is the
 registry's policy, and a registry SHOULD publish it (Appendix B gives one
 operator's).
 
-### 13.5 Reading the logs
+### 13.4 Reading the logs
 
 The registry operator (§3.2) reads the logs, newest first:
 
 ```
 GET /v1/admin/audit/publisher?{publisher,event,since,until,cursor,per_page}
-GET /v1/admin/audit/license?{token_id,publisher,event,outcome,since,until,cursor,per_page}
 GET /v1/admin/audit/publish?{publisher,node,event,since,until,cursor,per_page}
 ```
 
@@ -1930,8 +1750,6 @@ GET /v1/admin/audit/publish?{publisher,node,event,since,until,cursor,per_page}
 |---|---|
 | `publisher` | A publisher slug. |
 | `event` | One event of the log's vocabulary. |
-| `outcome` | Licence log only: one outcome of §13.2. |
-| `token_id` | Licence log only: one licence token's rows. |
 | `node` | Publish log only: `<publisher>/<name>`, or a node name alone, which matches that name under any publisher. |
 | `since`, `until` | ISO 8601 times, both inclusive. A value that is not a time is `400 MALFORMED_REQUEST`. |
 | `cursor`, `per_page` | §8. `per_page` defaults to 50; a value over 200 is read as 200. |
@@ -1941,7 +1759,6 @@ Each response is `{ "items": [...], "next_cursor": ... }`. An item carries `id`,
 | Log | Further fields |
 |---|---|
 | Publisher | `before_state`, `after_state`, `publisher` (`id`, `name`, `display_name`), `actor` (`id`, `github_login`) or `null`. |
-| Licence | `outcome`, `node_ref`, `verifier_principal`, `token` (`id`, `prefix`, `scope_kind`, `publisher`) or `null`. The token's hash is never returned. |
 | Publish | `node_ref`, `version_text`, `finding_codes`, `actor_token_prefix`, `publisher`, `node` (`id`, `name`, `display_name`) or `null`, `actor` or `null`. |
 
 A caller who is not a registry operator gets `404 NOT_FOUND` (§11.5).
@@ -1964,14 +1781,15 @@ A caller who is not a registry operator gets `404 NOT_FOUND` (§11.5).
 | Comparison of two versions (§17.2) | `public, max-age=3600, stale-while-revalidate=86400` | `ETag`, `304` |
 | Service description (§17.4) | `public, max-age=3600, stale-while-revalidate=86400` | |
 | Validate, comparison of two manifests, health (§17) | `no-store` | |
-| Every response to an authenticated request of §3.2, §5, §6, §11 and §13.5, and licence verification | `private, no-store` | |
+| Every response to an authenticated request of §3.2, §5, §6, §11 and §13.4 | `private, no-store` | |
 
+- **Responses that credentials opened.** The lifetimes in the table are for a response that an anonymous caller would also receive. A response that an anonymous caller would not have received MUST be `Cache-Control: private, no-store`, so that a shared cache never gives it to another caller. This holds for a read that the caller's credentials opened (§2.1), a `304` or an error included, and for a list, a search or a count that they widened. A registry MAY send `private, no-store` on every list, search and count to a caller whose credentials can widen one.
 - **Manifest content is immutable per version.** A delete (§5.3) does not reach a copy a cache already holds; the one-day lifetime bounds how long a shared cache keeps serving it.
 - A conditional GET sends `If-None-Match` with an `ETag` from an earlier response.
 
 ## 15. Container image hosting
 
-Manifests reference images via a URL (`spec.provisioning.image`, e.g. `ghcr.io/...`). The image can live in any OCI registry. A registry MAY also host images itself through the `/v2/...` proxy (§12), and a publisher MAY use it as the OCI registry behind that URL for distribution gated by licence tokens.
+Manifests reference images via a URL (`spec.provisioning.image`, e.g. `ghcr.io/...`). The image can live in any OCI registry. A registry MAY also host images itself through the `/v2/...` proxy (§12), and a publisher MAY use it as the OCI registry behind that URL, where `downloads` says who can download the image (§2.1).
 
 When a manifest declares `spec.provisioning.image`, the publish-time probe (§5.1 step 11) does a HEAD request to verify reachability. It is advisory, not blocking.
 
@@ -2065,7 +1883,7 @@ Content-Type: application/json
 { "left": "<yaml or json>", "right": "<yaml or json>" }
 ```
 
-Both are anonymous. Each manifest is written as JSON with sorted keys and two-space indentation, and the two texts are compared line by line. This rendering is for reading; it is not the canonical form of §16.
+Both answer an anonymous caller. Each manifest is written as JSON with sorted keys and two-space indentation, and the two texts are compared line by line. This rendering is for reading; it is not the canonical form of §16.
 
 ```json
 {
@@ -2084,7 +1902,7 @@ Both are anonymous. Each manifest is written as JSON with sorted keys and two-sp
 
 A line's `kind` is `context`, `add` or `remove`. The response to `POST /v1/diff` has `identical`, `stats` and `lines` only.
 
-For two versions, `left` and `right` are both required (`400 MALFORMED_REQUEST`). An unknown node or version, and a node of a private publisher, answer `404 NOT_FOUND`.
+For two versions, `left` and `right` are both required (`400 MALFORMED_REQUEST`). A member of the publisher, and a person the publisher gave access to the node (§2.1), can compare the versions of a private node and of a private publisher's nodes. An unknown node or version, and a node the caller cannot see, answer `404 NOT_FOUND`. For a node the caller cannot see, the answer is that of an unknown node, whether or not the versions exist.
 
 For two supplied manifests, each side is a string of up to 262144 characters (`400 MALFORMED_REQUEST` otherwise). A side that does not parse answers `200` with `"parseError": { "side": "left" | "right", "message": ... }`, `identical: false` and no lines.
 
@@ -2135,7 +1953,6 @@ Served from the registry origin, so a client can confirm that a host is an airch
   },
   "features": {
     "publish": true,
-    "licenses": true,
     "privatePublishers": true,
     "activityFeed": true,
     "badges": true,
@@ -2150,7 +1967,7 @@ Served from the registry origin, so a client can confirm that a host is an airch
 | `apiVersion` | The API path segment (§1). |
 | `manifestVersions` | The manifest format versions the registry accepts on publish (§1.1). |
 | `spec`, `cli`, `contact` | Where to read the specification, get the CLI and report a problem. |
-| `features` | What the registry offers: publishing (§5), licence tokens (§11.6), private publishers (§2.1), activity feeds (§4.10), badge images on its website, the comparison tools (§17.2) and the validate tool (§17.1). |
+| `features` | What the registry offers: publishing (§5), private publishers (§2.1), activity feeds (§4.10), badge images on its website, the comparison tools (§17.2) and the validate tool (§17.1). |
 
 The response carries `Access-Control-Allow-Origin: *`.
 
@@ -2162,7 +1979,7 @@ The response carries `Access-Control-Allow-Origin: *`.
 4. **A yank and a verification stand.** No request reverses a yank or withdraws a publisher's verification.
 5. **A publisher does not read its own audit rows.** The audit logs (§13) are read by the registry operator.
 6. **No notifications.** A registry does not call a client when something changes. A client polls (§4.9, §4.10).
-7. **Per-tenant private organisations** are not defined. Private publishers (§2.1) are the form of restricted visibility this draft defines.
+7. **Per-tenant private organisations** are not defined. Private publishers, private nodes and the access a publisher gives a person (§2.1) are the forms of restricted visibility this draft defines.
 
 ## 19. Implementation guidance
 
@@ -2181,7 +1998,6 @@ The CLI ships `validate` + `inspect` and layers:
 - `airchain search <query>` → calls `/v1/search`.
 - `airchain pull <ref> [-o <file>]` → resolves via `/v1/resolve`, downloads `manifest.yaml`, and checks it against `manifest_digest` (§16). The ref names a node, a sub-chain or an airchain.
 - `airchain publish <file>` → POSTs a node manifest, a sub-chain document or an airchain file to `/v1/nodes/{publisher}/{name}/versions`.
-- `airchain license accept <token>` → verifies a licence token with `/v1/license/verify` and stores it (§12.2).
 
 ### Runtimes reading from the registry
 
@@ -2219,7 +2035,7 @@ publishing acme/r128-meter@0.1.1 to https://registry.example ...
   page:     https://registry.example/nodes/acme/r128-meter
 ```
 
-A new publisher is `private` (§2.1), so only its members, and the holders of licence tokens it minted, see the node. To open the publisher and its nodes to everyone, a user with the `admin` or `owner` role sets its `visibility` (§5.6), here with a PAT that has the `org:admin` scope:
+A new publisher is `private` (§2.1), so only its members, and the people it gave access, see the node. To open the publisher and its nodes to everyone, a user with the `admin` or `owner` role sets its `visibility` (§5.6), here with a PAT that has the `org:admin` scope:
 
 ```bash
 $ curl -X PATCH https://registry.example/api/v1/publishers/acme \
@@ -2300,25 +2116,21 @@ GET /v1/auth/logout
 
 The session cookie is `__Secure-authjs.session-token` (`authjs.session-token` over plain HTTP on `localhost`). It expires after 30 days and is refreshed on activity.
 
-**Users (§5.5, §6).** A `username` is a GitHub login, compared without regard to case. `/v1/me` and the operator responses of §11.5 and §13.5 carry it as `github_login`.
+**Users (§5.5, §6).** A `username` is a GitHub login, compared without regard to case. `/v1/me` and the operator responses of §11.5 and §13.4 carry it as `github_login`.
 
-**Publishers and names (§2, §5.4).** A publisher can be backed by a GitHub organisation. `POST /v1/publishers` takes an optional `github_org`. When it is given, the server requires the user to be a member of that organisation, checked with the user's GitHub grant when the publisher is created, and refuses the request with `403 FORBIDDEN` when the user is not a member or the check cannot be made. The check proves control of the namespace, the first criterion of §11.7. It does not verify the publisher: that takes the approval of a verification request (§11.5). A publisher created without a `github_org` names no organisation. Publisher list and detail (§4.7) carry `github_org`. A name is reserved forever once a version is published under it; a yank does not free it. A publisher that hosts its own registry can publish under its slug here to hold it.
-
-**Unlisted nodes.** A publisher can mark a node unlisted on the website's manage page. An unlisted node is left out of the node list, search, tags, statistics and activity, and its detail, version manifest and resolve answer as unknown, for everyone but the publisher's members. Its manifest download stays reachable by its exact URL. This API has no field for it.
+**Publishers and names (§2, §5.4).** A publisher can be backed by a GitHub organisation. `POST /v1/publishers` takes an optional `github_org`. When it is given, the server requires the user to be a member of that organisation, checked with the user's GitHub grant when the publisher is created, and refuses the request with `403 FORBIDDEN` when the user is not a member or the check cannot be made. The check proves control of the namespace, the first criterion of §11.6. It does not verify the publisher: that takes the approval of a verification request (§11.5). A publisher created without a `github_org` names no organisation. Publisher list and detail (§4.7) carry `github_org`. A name is reserved forever once a version is published under it; a yank does not free it. A publisher that hosts its own registry can publish under its slug here to hold it.
 
 **Badges.** The `verified` and `enterprise` tiers (§11) are badges. The `certified` UI badge value ([`reference.md`](./reference.md)) is reserved for the operator.
 
 **Quality gates (§10).** airchain.live applies every gate in §10.1 and §10.2. An operator setting, `QUALITY_GATES_ENABLED=false`, turns enforcement off; every finding is then reported as a warning.
 
-**Operator actions (§3.2, §11.2, §11.5, §13.5).** Operator accounts are named by the registry's `SITE_ADMIN_EMAILS` setting.
+**Operator actions (§3.2, §11.2, §11.5, §13.4).** Operator accounts are named by the registry's `SITE_ADMIN_EMAILS` setting.
 
-**Rate limits (§9).** Anonymous read: 60 requests a minute. Token: 30 a minute. Session: 120 a minute. Licence verification: 120 a minute. Each allowance refills continuously.
-
-**Licence tokens (§11.6).** The warning period before a token expires is 14 days, set by `LICENSE_VERIFY_EXPIRY_WARN_DAYS`.
+**Rate limits (§9).** Anonymous read: 60 requests a minute. Token: 30 a minute. Session: 120 a minute. Each allowance refills continuously.
 
 **OCI proxy (§12).** Blobs, manifests and upload state live in a Cloudflare R2 bucket bound into the Worker as `AIRCHAIN_BLOBS`, in the §12.4 layout. An upload session's multipart-upload state lives at `uploads/<uuid>.json`; the bytes accumulate at `uploads/<uuid>` through R2 `uploadPart`; finalize hashes the assembled object, verifies the digest and re-puts it under `blobs/<digest>`. The 401 challenge is `WWW-Authenticate: Basic realm="airchain.live"`. `OCI_PROXY_ENABLED=false` switches the proxy off.
 
-**Audit logs (§13).** Kept forever, backed up with the registry's primary Postgres database; no automated expiry. Operators read them through §13.5 or directly in the database.
+**Audit logs (§13).** Kept forever, backed up with the registry's primary Postgres database; no automated expiry. Operators read them through §13.4 or directly in the database.
 
 **Security contact.** The registry serves its security contact in the form of RFC 9116:
 

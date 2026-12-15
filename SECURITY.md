@@ -19,9 +19,9 @@ The maintainers will acknowledge your report, work with you on a fix in a privat
 
 In scope:
 
-- the `airchain` CLI in `cli/`, including credential and license-token handling,
+- the `airchain` CLI in `cli/`, including credential handling,
 - the reference node images built from `docker/`,
-- weaknesses in the specification itself, for example in the registry API's authentication, publishing or entitlement flows, that would affect every conforming implementation.
+- weaknesses in the specification itself, for example in the registry API's authentication, publishing or access rules, that would affect every conforming implementation.
 
 Vulnerabilities in a particular registry or runtime implementation belong with that implementation's maintainers. Vulnerabilities in upstream MXL belong with [dmf-mxl/mxl](https://github.com/dmf-mxl/mxl).
 

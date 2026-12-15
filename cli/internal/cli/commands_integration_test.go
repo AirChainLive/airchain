@@ -145,8 +145,6 @@ func TestSearch_EmptyResults(t *testing.T) {
 
 // ----- pull -----------------------------------------------------------
 
-// The SPDX-string license form is read as free by pull, so these fixtures are not caught by the locked-license gate
-// (absent / unspecified require a token; see pull_license_test.go).
 const validSPDXManifest = `apiVersion: airchain.io/v1
 kind: Node
 metadata:
@@ -291,8 +289,7 @@ func TestPull_OutputToFile(t *testing.T) {
 }
 
 func TestPull_ValidationFailureBlocksWrite(t *testing.T) {
-	// Schema-invalid (no version, no spec); the free license keeps the
-	// locked-license gate out of the picture so only validation is exercised.
+	// Schema-invalid (no version, no spec).
 	bad := []byte("apiVersion: airchain.io/v1\nkind: Node\nmetadata:\n  name: bad\n  license: Apache-2.0\n") // missing required fields
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write(bad)
@@ -310,8 +307,7 @@ func TestPull_ValidationFailureBlocksWrite(t *testing.T) {
 }
 
 func TestPull_NoValidateBypassesSchema(t *testing.T) {
-	// Schema-invalid (no version, no spec); the free license keeps the
-	// locked-license gate out of the picture so only validation is exercised.
+	// Schema-invalid (no version, no spec).
 	bad := []byte("apiVersion: airchain.io/v1\nkind: Node\nmetadata:\n  name: bad\n  license: Apache-2.0\n")
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write(bad)
@@ -630,6 +626,51 @@ func TestPublish_409VersionCollisionGivesHint(t *testing.T) {
 	}
 	if !strings.Contains(ee.Error(), "bump metadata.version") {
 		t.Errorf("expected version-bump hint, got: %s", ee.Error())
+	}
+}
+
+func TestPublish_Private(t *testing.T) {
+	manifest := findCatalogManifest(t)
+	for _, tc := range []struct {
+		name, reply, wantOut, wantErrOut, wantFail string
+		status                                     int
+	}{
+		{name: "created private", status: 201,
+			reply:   `{"ref":"example/file-record@0.1.0","visibility":"private"}`,
+			wantOut: "visibility: private"},
+		{name: "a registry that does not say so", status: 201,
+			reply:      `{"ref":"example/file-record@0.1.0"}`,
+			wantErrOut: "did not confirm"},
+		{name: "already public", status: 409,
+			reply:    `{"error":{"code":"CONFLICT","message":"refused","details":[{"code":"VISIBILITY_MISMATCH","message":"the node is public"}]}}`,
+			wantFail: "nothing was published"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if got := r.URL.Query().Get("visibility"); got != "private" {
+					t.Errorf("visibility = %q", got)
+				}
+				w.WriteHeader(tc.status)
+				_, _ = w.Write([]byte(tc.reply))
+			}))
+			defer srv.Close()
+			t.Setenv("AIRCHAIN_REGISTRY_URL", srv.URL)
+			preLogin(t, strings.TrimPrefix(srv.URL, "http://"), "tok")
+
+			stdout, stderr, err := runRoot(t, "publish", manifest, "--private", "--insecure")
+			if tc.wantFail != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.wantFail) {
+					t.Fatalf("expected %q, got %v", tc.wantFail, err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("publish: %v", err)
+			}
+			if !strings.Contains(stdout, tc.wantOut) || !strings.Contains(stderr, tc.wantErrOut) {
+				t.Errorf("stdout %s\nstderr %s", stdout, stderr)
+			}
+		})
 	}
 }
 
