@@ -83,8 +83,8 @@ Path resolution:
 				if err != nil {
 					return NewExit(1, "validate token: %s", err.Error())
 				}
-				if me.Username != "" {
-					fmt.Fprintf(out, "✓ authenticated as %s on %s\n", me.Username, client.Host())
+				if me.GitHubLogin != "" {
+					fmt.Fprintf(out, "✓ authenticated as %s on %s\n", me.GitHubLogin, client.Host())
 				} else {
 					fmt.Fprintf(out, "✓ token validated on %s\n", client.Host())
 				}

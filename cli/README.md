@@ -380,9 +380,12 @@ you sign in to a registry's pages is that registry's choice.
 ```sh
 $ airchain login --registry https://registry.example
 Personal access token for registry.example: <pasted>
-✓ token validated on registry.example
+✓ authenticated as alice on registry.example
 saved credentials to /Users/alice/.config/airchain/credentials.toml (mode 0600)
 ```
+
+The name is `github_login` in the response. For a registry whose
+response has none, the line is `✓ token validated on <host>`.
 
 Path resolution: `$AIRCHAIN_CREDENTIALS` → `$XDG_CONFIG_HOME/airchain/`
 → `~/.config/airchain/credentials.toml`.
