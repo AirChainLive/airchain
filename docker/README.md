@@ -29,6 +29,7 @@ IS-05.
 | `file-player/`       | The player that `file-loop` and `file-playlist` run.                       |
 | `<image>/settings.json` | What the wrapper knows about that node, generated from its manifest.    |
 | `notices/notices.py` | Collects the licence texts during the build and writes the notices index.  |
+| `publish-images.sh`  | Pushes the images of both architectures to the registry.                   |
 | `check-image.sh`     | Checks a built image: licence material, Debian copyright files, Avahi, programs. |
 
 ## What runs in an image
@@ -364,13 +365,14 @@ and GPL section to its log, and runs
 which fails unless the flows go live and the recording grows and plays.
 
 - It runs for pull requests and pushes to `main` that change `docker/`,
-  `examples/quickstart/` or the workflow, and by hand
-  (`workflow_dispatch`). A newer run for the same pull request or branch
+  `examples/quickstart/` or the workflow, by hand (`workflow_dispatch`),
+  and when the `publish images` workflow calls it. A newer run for the same pull request or branch
   cancels the one in progress.
 - It reads the repository and nothing else: `permissions: contents:
   read`, no secrets, no registry login, no push. The images stay on the
-  runner.
-- It uses `actions/checkout` and `actions/cache`, pinned to commit SHAs,
+  runner, or in an artifact for a day when they are to be published.
+- It uses `actions/checkout`, `actions/cache` and
+  `actions/upload-artifact`, pinned to commit SHAs,
   and the Docker, buildx and Compose CLIs of the runner image.
 - The build cache of each architecture is a local buildx cache, kept in
   the GitHub Actions cache under a key of the architecture and the hash
@@ -390,8 +392,8 @@ which fails unless the flows go live and the recording grows and plays.
 ## Multi-arch (linux/amd64 + linux/arm64)
 
 The Debian and Ubuntu bases, vcpkg, Conan Center and the Rust toolchain
-all support both architectures. Build multi-arch images with `buildx`,
-each into an OCI archive, `<node>.tar`:
+all support both architectures. `buildx` builds an image of both, here
+into an OCI archive, `<node>.tar`:
 
 ```bash
 docker buildx create --name airchain-builder --use   # one-time
@@ -408,46 +410,63 @@ done
 
 ## Publishing the images
 
-The `images` workflow builds and checks the four images and pushes none of
-them. Publishing is a step of its own: it pushes the images to the registry
-at `airchain.live` under the publisher `example`. An image carries the name
-of its node, `airchain.live/example/<node>:<version>`, which is the
-`spec.provisioning.image` of the node's manifest. The
-[quickstart](../examples/quickstart/) does not pull them: it builds its
-images locally.
+An image carries the name of its node, `airchain.live/example/<node>:<version>`,
+which is the `spec.provisioning.image` of the node's manifest. The
+[quickstart](../examples/quickstart/) does not pull the images: it builds
+them locally.
 
-A push goes to the registry's OCI endpoint, `/v2`
-([registry-api.md §12.3](../docs/spec/registry-api.md#123-push)). It needs a
-personal access token with the `publish:write` scope, from a user who may
-publish under `example`. The edge in front of `airchain.live` limits the
-size of one request, so a layer over about 95 MB is pushed in chunks.
-[`regctl`](https://regclient.org/cli/regctl/) does this once the registry's
-blob settings are set. With the archives of the section above:
+[`../.github/workflows/publish-images.yml`](../.github/workflows/publish-images.yml)
+publishes the four images, for linux/amd64 and linux/arm64. A maintainer
+starts it by hand from `main`:
 
 ```bash
-echo "${AIRCHAIN_PAT}" | regctl registry login airchain.live -u <user> --pass-stdin
-regctl registry set airchain.live --blob-max 67108864 --blob-chunk 67108864
-
-for node in test-pattern file-loop file-playlist file-record; do
-  regctl image import airchain.live/example/${node}:0.1.0 ${node}.tar
-done
+gh workflow run publish-images.yml                    # a new version
+gh workflow run publish-images.yml -f replace=true    # replaces an image under the same version
 ```
 
-Both settings are in bytes. A layer larger than `--blob-max` goes up in
-chunks of `--blob-chunk`, 64 MiB here; by default `regctl` sends every
-layer in one request. The registry reads the token and ignores the user
-name.
+1. The `images` workflow builds and checks the images, and keeps each one
+   as an OCI archive in an artifact for a day.
+2. A job with the registry token runs [`publish-images.sh`](publish-images.sh)
+   on the archives. It runs nothing of the code that built them. The script
+   joins the two architectures of each node and pushes them. When a tag
+   already holds another image, it stops before it pushes anything, unless
+   it may replace.
+3. Two jobs without the token, one for each architecture, pull every image
+   and run `check-image.sh` on it.
 
-Push an image before its manifest is published: the registry records the
-image's digest with the version it publishes
-([registry-api.md §5.1](../docs/spec/registry-api.md#51-publish-a-new-version)).
-Until the node is published and its publisher is `public`, a pull from
+The token is the secret `AIRCHAIN_PAT` of the repository's environment
+`airchain-live`, which gives it to `main` only. It is a personal access
+token with the `publish:write` scope, from a user who may publish under
+`example`. On a pull request that changes the publishing, the same script
+pushes to a registry on the runner, and the token stays out of it.
+
+### By hand
+
+A push goes to the registry's OCI endpoint, `/v2`
+([registry-api.md §12.3](../docs/spec/registry-api.md#123-push)). The script
+needs [`regctl`](https://regclient.org/cli/regctl/), `yq`, and one archive
+for each node and architecture, named `<node>-amd64.tar` and
+`<node>-arm64.tar`:
+
+```bash
+docker buildx build --platform linux/arm64 --target test-pattern \
+  --provenance=false --output type=oci,dest=archives/test-pattern-arm64.tar docker
+
+echo "${AIRCHAIN_PAT}" | regctl registry login airchain.live --user token --pass-stdin
+docker/publish-images.sh archives
+```
+
+The registry reads the token and ignores the user name. One request holds
+at most 64 MiB of a layer, so a larger layer goes up in pieces. `regctl`
+does this once the registry's blob settings are set, as the script sets
+them; by default it sends every layer in one request.
+
+Until a node is published and its publisher is `public`, a pull from
 outside the publisher is asked for a login and opens nothing
 ([§12.1](../docs/spec/registry-api.md#121-pull)). The four nodes are
 `free`, so their `downloads` starts as `public`
 ([§2.1](../docs/spec/registry-api.md#21-visibility-and-downloads)), and
-`docker pull airchain.live/example/<node>:0.1.0` then works without a
-login.
+`docker pull airchain.live/example/<node>:0.1.0` works without a login.
 
 ## Running
 

@@ -57,7 +57,7 @@ To run the quickstart and build the reference node images, see [`examples/quicks
 - is approved by a code owner (see [`.github/CODEOWNERS`](.github/CODEOWNERS)), with approval given after the latest push,
 - has every review conversation resolved.
 
-A change under `docker/` or `examples/quickstart/` also runs the `images` workflow, which builds and checks the reference images.
+A change under `docker/` or `examples/quickstart/` also runs the `images` workflow, which builds and checks the reference images. A change to the publishing of the images (`docker/publish-images.sh`, `.github/workflows/publish-images.yml`) rehearses it against a registry on the runner.
 
 CI on a pull request from an outside contributor starts after a maintainer approves the run.
 

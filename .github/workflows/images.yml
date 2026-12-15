@@ -4,8 +4,9 @@
 # Builds the four reference node images of docker/Dockerfile natively on
 # linux/amd64 and linux/arm64, checks each image with docker/check-image.sh,
 # and runs the quickstart until its flow is live and its recording grows.
-# The images stay on the runner: the workflow pushes nothing and logs in
-# nowhere. docker/README.md describes the images and this workflow.
+# The workflow pushes nothing and logs in nowhere. The publish-images
+# workflow calls it and takes the images from its artifacts.
+# docker/README.md describes the images and both workflows.
 
 name: images
 
@@ -22,6 +23,12 @@ on:
       - "examples/quickstart/**"
       - ".github/workflows/images.yml"
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      archives:
+        description: Keep each image as an OCI archive, in an artifact
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -145,3 +152,25 @@ jobs:
           # file-record runs as uid 1000 and writes into this bind mount.
           chmod a+w examples/quickstart/recordings
           bash examples/quickstart/check-quickstart.sh
+
+      - name: Write the images to archives
+        if: ${{ inputs.archives }}
+        # From the builder that made the checked images, so it builds nothing.
+        run: |
+          mkdir "$RUNNER_TEMP/archives"
+          for target in $TARGETS; do
+            docker buildx build --builder "$BUILDER" --platform "$PLATFORM" \
+              --build-arg BUILD_JOBS=4 --target "$target" --provenance=false \
+              --output "type=oci,dest=$RUNNER_TEMP/archives/$target-${{ matrix.arch }}.tar" docker
+          done
+          ls -l "$RUNNER_TEMP/archives"
+
+      - name: Keep the archives
+        if: ${{ inputs.archives }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: images-${{ matrix.arch }}
+          path: ${{ runner.temp }}/archives/*.tar
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
