@@ -2072,7 +2072,7 @@ components:
 
   headers:
     ImmutableCacheControl:
-      description: "`public, max-age=86400, immutable`. Manifest content is immutable per version. For a private publisher, `private, no-store` (registry-api.md §14)."
+      description: "`public, max-age=86400, immutable`. Manifest content is immutable per version. A response that only the caller's credentials opened is `private, no-store` (registry-api.md §14)."
       schema: { type: string }
     ManifestETag:
       description: The manifest digest, quoted, for example `"sha256:<hex>"`.
