@@ -1761,13 +1761,13 @@ Free-licensed public nodes (`metadata.license.kind: free`) allow anonymous
 pulls; commercial / unspecified nodes require a valid in-scope licence
 token at the `Authorization` header. The posture is read from the node's latest version. A node whose latest manifest declares no posture is treated as `unspecified`.
 
-A member of the publisher reads that publisher's images with a personal access token, whatever the image's licence. The token may have any scope, and it travels in either form of §12.3. An image of a private publisher, or of a private node, answers `404 NAME_UNKNOWN` to anyone who cannot see the node (§2.1), exactly as an unknown name does. A licence token that opens a private node opens its image, whatever the image's licence.
+A member of the publisher reads that publisher's images with a personal access token, whatever the image's licence. The token may have any scope, and it travels in either form of §12.3. A pull without valid credentials is answered `401` with the challenge of §12.2 for every name but a free public node, whether the name is private, unknown or not published, so a client offers its credentials and learns nothing about the name. With valid credentials that do not let the caller see the node (§2.1), the answer is `404 NAME_UNKNOWN`, exactly as for an unknown name. A licence token that opens a private node opens its image, whatever the image's licence.
 
 | Answer | When |
 |---|---|
-| `401 UNAUTHORIZED`, with the challenge of §12.2 | A token is needed and is missing, malformed, unknown, revoked or expired. |
-| `403 DENIED` | The token is valid and does not cover the node. |
-| `404 NAME_UNKNOWN` | No media function is published under the name. This holds for a name whose image was pushed before its first publish (§12.3), and for a sub-chain or an airchain. A private publisher's image, and a private node's, answers the same to a caller who cannot see the node. |
+| `401 UNAUTHORIZED`, with the challenge of §12.2 | The token is missing, malformed, unknown, revoked or expired, and the name is not a free public node. The answer is the same for a private, an unknown and an unpublished name. |
+| `403 DENIED` | The token is valid and does not cover the node, which is public. |
+| `404 NAME_UNKNOWN` | The credentials are valid, and no media function is published under the name. This holds for a name whose image was pushed before its first publish (§12.3), and for a sub-chain or an airchain. A private publisher's image, and a private node's, answers the same to a caller who cannot see the node. |
 | `404 MANIFEST_UNKNOWN`, `404 BLOB_UNKNOWN` | The node is known; the image manifest or blob is not stored. |
 | `400 NAME_INVALID` | The path is not a repository of two segments, or a reference or digest is malformed. |
 | `405 UNSUPPORTED` | An operation of the OCI specification that the proxy does not serve, such as a tag list. |
@@ -1838,10 +1838,10 @@ document is published under `<name>`, or when `<name>` is a media
 function. A sub-chain or an airchain takes no image: a push to its name
 answers `403 DENIED`.
 
-A pull of `<pub>/<name>` answers `404 NAME_UNKNOWN` while no media
-function is published under `<name>`, even when an image was pushed
-there (§12.1). Once the media function is published, the image is
-served under the rules of §12.1. The probe of §5.1 step 11 finds an
+A pull of `<pub>/<name>` with valid credentials answers `404 NAME_UNKNOWN`
+while no media function is published under `<name>`, even when an image
+was pushed there; without them it answers `401` (§12.1). Once the
+media function is published, the image is served under the rules of §12.1. The probe of §5.1 step 11 finds an
 image this registry holds for that name and reference, on the first
 publish of the name too.
 

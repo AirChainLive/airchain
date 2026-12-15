@@ -1683,7 +1683,7 @@ paths:
       tags: [oci]
       operationId: ociGetManifest
       summary: Fetch an image manifest (registry-api.md §12.1).
-      description: A free node allows anonymous pulls. A commercial or unspecified node needs a valid in-scope licence token. A member of the publisher reads its images with a personal access token of any scope, whatever their licence. An image of a private publisher answers `404 NAME_UNKNOWN` to anyone who cannot see the publisher, exactly as an unknown name does.
+      description: A free node allows anonymous pulls. A commercial or unspecified node needs a valid in-scope licence token. A member of the publisher reads its images with a personal access token of any scope, whatever their licence. Without valid credentials, every name but a free public node answers `401` with the same challenge, whether it is private, unknown or not published. With valid credentials that do not let the caller see the node, the answer is `404 NAME_UNKNOWN`, exactly as for an unknown name.
       security:
         - {}
         - licenceBasic: []
@@ -2195,7 +2195,7 @@ components:
         application/json:
           schema: { $ref: "#/components/schemas/OciErrors" }
     OciNotFound:
-      description: "`NAME_UNKNOWN`, `MANIFEST_UNKNOWN`, `BLOB_UNKNOWN` or `BLOB_UPLOAD_UNKNOWN`. `NAME_UNKNOWN` answers a pull of a name under which no media function is published, even when an image was pushed there (registry-api.md §12.3), and a pull of a private publisher's image by a caller who cannot see the publisher (registry-api.md §12.1)."
+      description: "`NAME_UNKNOWN`, `MANIFEST_UNKNOWN`, `BLOB_UNKNOWN` or `BLOB_UPLOAD_UNKNOWN`. `NAME_UNKNOWN` answers a pull with valid credentials of a name under which no media function is published, even when an image was pushed there (registry-api.md §12.3), and of a private publisher's or a private node's image that the caller cannot see (registry-api.md §12.1)."
       content:
         application/json:
           schema: { $ref: "#/components/schemas/OciErrors" }
