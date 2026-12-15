@@ -15,12 +15,12 @@ and its NMOS APIs (IS-04 Node API, IS-05 Connection API) on port 3212. A
 platform pushes the settings with one `PUT`, then takes each flow live over
 IS-05.
 
-| Target          | Image                                      | Pipeline                                              | NMOS resources                     |
-| --------------- | ------------------------------------------ | ----------------------------------------------------- | ---------------------------------- |
-| `test-pattern`  | `ghcr.io/airchainlive/test-pattern:0.1.0`  | `videotestsrc` and `audiotestsrc` into two `nmossink` | Senders `video_out`, `audio_out`   |
-| `file-loop`     | `ghcr.io/airchainlive/file-loop:0.1.0`     | one file, played again and again, into `nmossink`     | Sender `video_out`                 |
-| `file-playlist` | `ghcr.io/airchainlive/file-playlist:0.1.0` | a JSON playlist of files into `nmossink`              | Sender `video_out`                 |
-| `file-record`   | `ghcr.io/airchainlive/file-record:0.1.0`   | two `nmossrc` into H.264, AAC and an MP4 or MKV file  | Receivers `video_in`, `audio_in`   |
+| Target          | Image                                       | Pipeline                                              | NMOS resources                   |
+| --------------- | ------------------------------------------- | ----------------------------------------------------- | -------------------------------- |
+| `test-pattern`  | `airchain.live/example/test-pattern:0.1.0`  | `videotestsrc` and `audiotestsrc` into two `nmossink` | Senders `video_out`, `audio_out` |
+| `file-loop`     | `airchain.live/example/file-loop:0.1.0`     | one file, played again and again, into `nmossink`     | Sender `video_out`               |
+| `file-playlist` | `airchain.live/example/file-playlist:0.1.0` | a JSON playlist of files into `nmossink`              | Sender `video_out`               |
+| `file-record`   | `airchain.live/example/file-record:0.1.0`   | two `nmossrc` into H.264, AAC and an MP4 or MKV file  | Receivers `video_in`, `audio_in` |
 
 | Path                 | What it is                                                                 |
 | -------------------- | -------------------------------------------------------------------------- |
@@ -368,7 +368,8 @@ which fails unless the flows go live and the recording grows and plays.
 ## Multi-arch (linux/amd64 + linux/arm64)
 
 The Debian and Ubuntu bases, vcpkg, Conan Center and the Rust toolchain
-all support both architectures. Build a multi-arch manifest with `buildx`:
+all support both architectures. Build multi-arch images with `buildx`,
+each into an OCI archive, `<node>.tar`:
 
 ```bash
 docker buildx create --name airchain-builder --use   # one-time
@@ -378,15 +379,10 @@ for node in test-pattern file-loop file-playlist file-record; do
   docker buildx build \
     --platform linux/amd64,linux/arm64 \
     --target ${node} \
-    -t ghcr.io/airchainlive/${node}:0.1.0 \
-    --push \
+    --output type=oci,dest=${node}.tar \
     docker
 done
 ```
-
-`buildx --push` writes the multi-arch manifest directly to the registry;
-omit `--push` to keep the build local (single-arch only: `docker load`
-does not support multi-arch manifests).
 
 ## Publishing the images
 
@@ -404,18 +400,13 @@ personal access token with the `publish:write` scope, from a user who may
 publish under `example`. The edge in front of `airchain.live` limits the
 size of one request, so a layer over about 95 MB is pushed in chunks.
 [`regctl`](https://regclient.org/cli/regctl/) does this once the registry's
-blob settings are set. With the builder of the section above:
+blob settings are set. With the archives of the section above:
 
 ```bash
 echo "${AIRCHAIN_PAT}" | regctl registry login airchain.live -u <user> --pass-stdin
 regctl registry set airchain.live --blob-max 67108864 --blob-chunk 67108864
 
 for node in test-pattern file-loop file-playlist file-record; do
-  docker buildx build \
-    --platform linux/amd64,linux/arm64 \
-    --target ${node} \
-    --output type=oci,dest=${node}.tar \
-    docker
   regctl image import airchain.live/example/${node}:0.1.0 ${node}.tar
 done
 ```
