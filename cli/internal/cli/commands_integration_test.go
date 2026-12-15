@@ -145,8 +145,6 @@ func TestSearch_EmptyResults(t *testing.T) {
 
 // ----- pull -----------------------------------------------------------
 
-// The SPDX-string license form is read as free by pull, so these fixtures are not caught by the locked-license gate
-// (absent / unspecified require a token; see pull_license_test.go).
 const validSPDXManifest = `apiVersion: airchain.io/v1
 kind: Node
 metadata:
@@ -291,8 +289,7 @@ func TestPull_OutputToFile(t *testing.T) {
 }
 
 func TestPull_ValidationFailureBlocksWrite(t *testing.T) {
-	// Schema-invalid (no version, no spec); the free license keeps the
-	// locked-license gate out of the picture so only validation is exercised.
+	// Schema-invalid (no version, no spec).
 	bad := []byte("apiVersion: airchain.io/v1\nkind: Node\nmetadata:\n  name: bad\n  license: Apache-2.0\n") // missing required fields
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write(bad)
@@ -310,8 +307,7 @@ func TestPull_ValidationFailureBlocksWrite(t *testing.T) {
 }
 
 func TestPull_NoValidateBypassesSchema(t *testing.T) {
-	// Schema-invalid (no version, no spec); the free license keeps the
-	// locked-license gate out of the picture so only validation is exercised.
+	// Schema-invalid (no version, no spec).
 	bad := []byte("apiVersion: airchain.io/v1\nkind: Node\nmetadata:\n  name: bad\n  license: Apache-2.0\n")
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write(bad)

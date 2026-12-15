@@ -386,11 +386,10 @@ func subchainRegistry(t *testing.T, resolveJSON, body string) (*httptest.Server,
 	return srv, hits
 }
 
-// pullEnv isolates the licence and credential stores and points the CLI
-// at srv.
+// pullEnv isolates the credential store and points the CLI at srv.
 func pullEnv(t *testing.T, srv *httptest.Server) {
 	t.Helper()
-	licenseEnv(t)
+	t.Setenv("AIRCHAIN_CREDENTIALS", filepath.Join(t.TempDir(), "credentials.toml"))
 	t.Setenv("AIRCHAIN_REGISTRY_URL", srv.URL)
 }
 
@@ -505,8 +504,8 @@ func TestPull_Subchain_ValidatedAgainstItsSchema(t *testing.T) {
 }
 
 // A licence belongs to a media function, and a sub-chain carries none:
-// pull applies no licence check to one and prints no licence line.
-func TestPull_Subchain_NoLicenceCheck(t *testing.T) {
+// pull prints no licence label for one.
+func TestPull_Subchain_NoLicenceLabel(t *testing.T) {
 	gotAuth := "unset"
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		gotAuth = r.Header.Get("Authorization")
@@ -516,7 +515,7 @@ func TestPull_Subchain_NoLicenceCheck(t *testing.T) {
 	pullEnv(t, srv)
 	stdout, stderr, err := runRoot(t, "pull", "acme/camera-conditioning@0.1.0", "--insecure")
 	if err != nil {
-		t.Fatalf("pull needs no licence token: %v\n%s", err, stderr)
+		t.Fatalf("pull: %v\n%s", err, stderr)
 	}
 	if stdout != goodSubchain {
 		t.Errorf("expected the document on stdout, got: %s", stdout)
@@ -524,7 +523,7 @@ func TestPull_Subchain_NoLicenceCheck(t *testing.T) {
 	if gotAuth != "" {
 		t.Errorf("expected an anonymous fetch, got Authorization %q", gotAuth)
 	}
-	for _, banned := range []string{"License", "license", "locked"} {
+	for _, banned := range []string{"License", "contact"} {
 		if strings.Contains(stderr, banned) {
 			t.Errorf("stderr unexpectedly contained %q\n%s", banned, stderr)
 		}

@@ -320,11 +320,11 @@ func TestCheck_NoLongDescriptionWarns(t *testing.T) {
 
 // ----- canonical keys and wording -------------------------------------
 
-func TestCheck_LicenseAbsentSaysLocked(t *testing.T) {
+func TestCheck_LicenseAbsentSaysTreatedAsCommercial(t *testing.T) {
 	fs := Check(mk(deleteAt("metadata.license")))
 	f := hasFinding(t, fs, "license_not_set", SeverityError)
-	if !strings.Contains(f.Message, "locked") {
-		t.Errorf("license_not_set should explain the locked posture, got %q", f.Message)
+	if !strings.Contains(f.Message, "treated as commercial") {
+		t.Errorf("license_not_set should say how an absent posture is read, got %q", f.Message)
 	}
 }
 

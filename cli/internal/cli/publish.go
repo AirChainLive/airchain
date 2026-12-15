@@ -250,7 +250,7 @@ Failures:
 	addRegistryFlags(c, &registryURL, &insecure)
 	c.Flags().StringVar(&publisher, "publisher", "", "publisher slug (default: metadata.publisher)")
 	c.Flags().StringVar(&node, "node", "", "node, sub-chain or airchain name (default: metadata.name)")
-	c.Flags().BoolVar(&private, "private", false, "create it private: only the publisher's members and holders of a licence for it see it (first version only)")
+	c.Flags().BoolVar(&private, "private", false, "create it private: only the publisher's members and the people it gave access see it (first version only)")
 	c.Flags().BoolVar(&dryRun, "dry-run", false, "validate + print what would be sent without making the request")
 	c.Flags().StringVar(&schemaPath, "schema-path", "", "validate against a specific schema file (default: the built-in schema for the document's kind)")
 	c.Flags().BoolVar(&strict, "strict", false, "treat publish-time quality warnings as errors")
