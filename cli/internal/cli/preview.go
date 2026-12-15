@@ -41,7 +41,7 @@ func newPreviewCmd() *cobra.Command {
 		Long: `preview opens a native GStreamer window displaying a live MXL flow.
 Useful for end-to-end "is my pipeline alive?" checks against any MXL
 flow the local domain exposes — including flows being written by the
-mxl-examples quickstart nodes (test-pattern, file-loop, file-playlist).
+example quickstart nodes (test-pattern, file-loop, file-playlist).
 
 Wraps the system 'gst-launch-1.0' binary with the gst-mxl-rs plugin
 from the dmf-mxl/mxl project. Both must be on PATH (or GST_PLUGIN_PATH

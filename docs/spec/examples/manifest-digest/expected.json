@@ -1,0 +1,40 @@
+{
+  "description": "Test vectors for the manifest canonical form and manifest_digest (registry-api.md section 16). For each file, 'canonical' is the canonical form as a string (its UTF-8 bytes are what is hashed) and 'manifest_digest' is sha256: + lowercase hex SHA-256 of those bytes. Every file under invalid/ has no canonical form and MUST be rejected.",
+  "vectors": {
+    "01-key-order-unicode.yaml": {
+      "covers": "Key order (JCS sorts by UTF-16 code units: U+1F600 sorts before U+E000), no Unicode normalization, JCS string escaping (only \", \\ and C0 controls; U+2028 stays raw), a raw U+2028 that YAML 1.2 treats as content.",
+      "canonical": "{\"apiVersion\":\"airchain.io/v1\",\"kind\":\"Node\",\"metadata\":{\"description\":\"Grüße, 日本語, emoji 🎬, quote \\\" backslash \\\\ tab\\t newline\\n bell\\u0007\",\"homepage\":\"</script> and U+2028   stay as they are\",\"name\":\"digest-vector\",\"publisher\":\"example\",\"version\":\"1.0.0\"},\"spec\":{\"alpha\":\"first\",\"é\":\"e + combining acute (a different key; no Unicode normalization)\",\"zeta\":\"last\",\"é\":\"precomposed e-acute\",\"😀\":\"emoji key\",\"\":\"private-use (sorts after the emoji in UTF-16, before it in UTF-8)\"}}",
+      "manifest_digest": "sha256:d6904549748c397ecc185951feaba9aff26e8b5bc5aa61fdd2eefacba84d358f"
+    },
+    "01-key-order-unicode.json": {
+      "covers": "JSON twin of 01-key-order-unicode.yaml, with surrogate-pair escapes. Same canonical form and digest.",
+      "canonical": "{\"apiVersion\":\"airchain.io/v1\",\"kind\":\"Node\",\"metadata\":{\"description\":\"Grüße, 日本語, emoji 🎬, quote \\\" backslash \\\\ tab\\t newline\\n bell\\u0007\",\"homepage\":\"</script> and U+2028   stay as they are\",\"name\":\"digest-vector\",\"publisher\":\"example\",\"version\":\"1.0.0\"},\"spec\":{\"alpha\":\"first\",\"é\":\"e + combining acute (a different key; no Unicode normalization)\",\"zeta\":\"last\",\"é\":\"precomposed e-acute\",\"😀\":\"emoji key\",\"\":\"private-use (sorts after the emoji in UTF-16, before it in UTF-8)\"}}",
+      "manifest_digest": "sha256:d6904549748c397ecc185951feaba9aff26e8b5bc5aa61fdd2eefacba84d358f"
+    },
+    "02-numbers.yaml": {
+      "covers": "YAML 1.2 core numbers serialized as ECMAScript numbers: 1.0 and 1. are 1, 1e3 is 1000, -0.0 is 0, 0x1F and 0o17 are ints, 017 is decimal 17, 1e21 is 1e+21, 1_000 and 1:30 are strings.",
+      "canonical": "{\"big-float\":1e+21,\"exp\":1000,\"exp-upper\":250,\"float-one\":1,\"hex\":31,\"int\":1,\"just-under\":123456789012345680000,\"leading-dot\":0.5,\"leading-zero\":17,\"max-safe\":9007199254740991,\"neg-zero\":0,\"octal\":15,\"plus\":12,\"quoted\":\"1.0\",\"sexagesimal\":\"1:30\",\"small\":0.000001,\"smaller\":1.5e-7,\"tenth\":0.1,\"trailing-dot\":1,\"underscore\":\"1_000\"}",
+      "manifest_digest": "sha256:eaf3b7dcbb42d9f9b3410ccc7eadeaa2f7eb3dd38c32816cef96087054769910"
+    },
+    "03-yaml-syntax.yaml": {
+      "covers": "Anchors and aliases expanded, literal/folded block scalars with strip and keep chomping, nested and empty flow collections, explicit core tags, null spellings.",
+      "canonical": "{\"defaults\":{\"codecs\":[\"h264\",\"hevc\"],\"retries\":3},\"explicit-float\":7,\"explicit-str\":\"123\",\"flow-map\":{\"a\":1,\"b\":2},\"folded\":\"folded into one line\\nnew paragraph\\n\",\"keep\":\"kept\\n\\n\\n\",\"literal\":\"line one\\n  indented\\n\",\"nested\":[[1,[2,[]]],{},[{\"a\":[null,null]}]],\"nulls\":{\"empty\":null,\"tilde\":null,\"word\":null},\"primary\":{\"codecs\":[\"h264\",\"hevc\"],\"retries\":3},\"strip\":\"no trailing newline\"}",
+      "manifest_digest": "sha256:a5f681267168393f532d6a3c8f04904dbb993122b60a6310ad0f350045c06b5f"
+    },
+    "04-yaml11-traps.yaml": {
+      "covers": "YAML 1.1 booleans (on/off/yes/no/y/n), the Norway problem, dates, octal 0755, sexagesimal 1:1 and the << merge key: all plain strings/keys or decimal ints under the YAML 1.2 core schema.",
+      "canonical": "{\"apiVersion\":\"airchain.io/v1\",\"kind\":\"Node\",\"metadata\":{\"at\":\"2026-10-04T12:30:00Z\",\"country\":\"NO\",\"name\":\"yaml11-traps\",\"publisher\":\"example\",\"released\":\"2026-10-04\",\"version\":\"0.1.0\"},\"spec\":{\"<<\":{\"merged\":false},\"core-bools\":[true,true,true,false,false,false],\"mode\":755,\"ratio\":\"1:1\",\"switches\":[\"on\",\"off\",\"yes\",\"no\",\"y\",\"n\",\"On\",\"OFF\",\"Yes\",\"NO\"]}}",
+      "manifest_digest": "sha256:a25dc1574d8a457d029f24168e40d0b0038cbcbd44bacc723374802788695722"
+    }
+  },
+  "invalid": {
+    "invalid/duplicate-key.yaml": "duplicate mapping key",
+    "invalid/non-string-key.yaml": "mapping key 8080 resolves to an int, not a string",
+    "invalid/integer-out-of-range.yaml": "integer 2^53 is outside the I-JSON range",
+    "invalid/float-overflow.yaml": "1e400 is not representable as a finite IEEE 754 double",
+    "invalid/nan.yaml": ".nan is not an I-JSON number",
+    "invalid/non-core-tag.yaml": "!!timestamp is not a YAML 1.2 core schema tag",
+    "invalid/multiple-documents.yaml": "a manifest is a single YAML document",
+    "invalid/non-specific-tag.yaml": "the non-specific tag ! is not a YAML 1.2 core schema tag (a YAML 1.2 parser would read the value as the string \"12\"; one that drops the tag reads the number 12)"
+  }
+}

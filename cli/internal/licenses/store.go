@@ -15,8 +15,7 @@
 // Path resolution mirrors the credentials package:
 //  1. $AIRCHAIN_LICENSES (explicit override)
 //  2. $XDG_CONFIG_HOME/airchain/licenses.toml when set
-//  3. ~/.config/airchain/licenses.toml on Linux / when ~/.config exists
-//  4. ~/.airchain/licenses.toml as a fallback
+//  3. ~/.config/airchain/licenses.toml otherwise, on every OS
 //
 // File mode is enforced to 0600 on every write.
 package licenses
@@ -28,7 +27,6 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"time"
 
@@ -114,14 +112,7 @@ func DefaultPath() (string, error) {
 	if xdg := os.Getenv("XDG_CONFIG_HOME"); xdg != "" {
 		return filepath.Join(xdg, "airchain", "licenses.toml"), nil
 	}
-	xdgDir := filepath.Join(home, ".config")
-	if runtime.GOOS == "linux" {
-		return filepath.Join(xdgDir, "airchain", "licenses.toml"), nil
-	}
-	if _, err := os.Stat(xdgDir); err == nil {
-		return filepath.Join(xdgDir, "airchain", "licenses.toml"), nil
-	}
-	return filepath.Join(home, ".airchain", "licenses.toml"), nil
+	return filepath.Join(home, ".config", "airchain", "licenses.toml"), nil
 }
 
 // Load reads licenses from path. Missing file → empty slice + nil err.

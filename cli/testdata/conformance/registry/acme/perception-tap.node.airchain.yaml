@@ -1,0 +1,50 @@
+# Conformance registry: acme/perception-tap, a commercial BYOL transform
+# that reads video and writes a vendor data flow. It has one optional
+# secret-ref setting, model_key.
+apiVersion: airchain.io/v1
+kind: Node
+metadata:
+  name: perception-tap
+  version: 1.0.0
+  manifestVersion: "0.1"
+  publisher: acme
+  ref: acme/perception-tap
+  license: { kind: commercial }
+spec:
+  role: transform
+  provisioning:
+    type: container
+    image: registry.example.com/acme/perception-tap:1.0.0
+  inputs:
+    - id: video_in
+      required: true
+      media: { type: video/v210 }
+  outputs:
+    - id: features
+      media:
+        type: application/x-acme-scene-features
+        flowType: data
+        requiresSdkExtension: acme-mxl-features/1
+  settingsEndpoint:
+    port: 8080
+  config:
+    - id: framing
+      type: enum
+      values: [faces, wide]
+      default: faces
+    - id: model_key
+      type: secret-ref
+  integrations:
+    mxl:
+      supported: true
+      role: [reader, writer]
+      flowTypes: [video, data]
+    nmos:
+      endpoint:
+        port: 8080
+  license:
+    entitlement:
+      model: byol
+      byol:
+        secretRef:
+          format: opaque

@@ -1,0 +1,98 @@
+# Conformance fixture: rule 18.
+# Edit: base.airchain, adds an edge in plain-conform into
+#   $inputs.video_in.
+# Why: $inputs.<id> appears only on the from side.
+# Caught by: the schema. airchain-spec.schema.json rejects this file.
+# Expect: error.
+
+apiVersion: airchain.io/v1
+kind: Airchain
+
+metadata:
+  name: conformance-base
+  version: 0.1.0
+  manifestVersion: "0.1"
+
+spec:
+  parameters:
+    - id: house_width
+      type: integer
+      default: 1920
+
+  definitions:
+    subchains:
+      plain-conform:
+        params:
+          - id: width
+            type: integer
+            default: 1280
+        inputs:
+          - id: video_in
+            required: true
+            media: { type: video/v210 }
+        outputs:
+          - id: conformed
+            media: { type: video/v210 }
+        nodes:
+          - id: conform
+            ref: acme/frame-conform@^1.0.0
+            config:
+              width: { $param: width }
+        connections:
+          - { from: $inputs.video_in, to: conform.video_in }
+          - { from: conform.video_out, to: $outputs.conformed }
+          - { from: conform.video_out, to: $inputs.video_in }
+
+  subchains:
+    - id: cam1_cond
+      ref: acme/conditioning@^1.0.0
+      params:
+        width: ${parameters.house_width}
+      licenses:
+        - { ref: acme/perception-tap, secretRef: perception_license }
+
+    - id: cam1_plain
+      ref: local:plain-conform
+
+  nodes:
+    - id: cam1
+      ref: acme/st2110-receive@^1.0.0
+      config:
+        sender_id: 3f1c2a90-6d4e-4b7a-9c21-7e5d8f0a1b11
+
+    - id: wall
+      ref: acme/st2110-send@^1.0.0
+      config:
+        receiver_id: 1b2c3d4e-5f6a-4b7c-8d9e-0f1a2b3c4d55
+
+    - id: conform_top
+      ref: acme/frame-conform@^1.0.0
+      config:
+        width: 1920
+
+    - id: switcher
+      ref: acme/switcher@^1.0.0
+      openInputs: [video_in_7]
+      config:
+        programme_input: 0
+
+    - id: probe
+      ref: acme/perception-tap@^1.0.0
+      license: { secretRef: probe_license }
+
+  connections:
+    - { from: cam1.video_out, to: conform_top.video_in }
+    - { from: cam1.video_out, to: cam1_cond.video_in }
+    - { from: cam1.video_out, to: cam1_plain.video_in }
+    - { from: conform_top.video_out, to: switcher.video_in_0 }
+    - { from: cam1_cond.conformed, to: switcher.video_in_1 }
+    - { from: cam1_plain.conformed, to: switcher.video_in_2 }
+    - { from: switcher.video_out, to: wall.video_in }
+    - { from: conform_top.video_out, to: probe.video_in }
+
+  secrets:
+    - id: probe_license
+      description: Licence key for acme/perception-tap, for the probe.
+    - id: perception_license
+      description: Licence key for acme/perception-tap, for camera 1 conditioning.
+      usedBy: [cam1_cond]

@@ -1,0 +1,194 @@
+# Example: Test Pattern (MXL test signal generator)
+#
+# A GStreamer pipeline in a self-contained container: videotestsrc and
+# audiotestsrc into two nmossink elements of NvNmos, which write MXL
+# through the gst-mxl-rs plugin of dmf-mxl/mxl. The generator in the
+# reference set: it creates its content itself and takes no media from
+# outside, which makes it the first step of the quickstart.
+#
+# What the node writes:
+#   - video_out: the chosen videotestsrc pattern, as v210 (10-bit YUV
+#     4:2:2) at the raster and rate of the settings.
+#   - audio_out: a 1 kHz sine at -18 dBFS on both channels, 48 kHz.
+#     The node has no setting for the waveform or the level.
+#
+# Image is multi-arch (linux/amd64, linux/arm64), built from the
+# test-pattern target of docker/Dockerfile in this repo. The Dockerfile
+# compiles libmxl, gst-mxl-rs and NvNmos, so consumers never need an MXL
+# or NMOS toolchain installed locally.
+#
+# Draft 0.1 shape: flow ids and the Domain path are not
+# configuration parameters. The runtime hands the node its Domain through
+# MXL_DOMAIN (spec.integrations.mxl.domain). It stages the id of each
+# flow the node writes over NMOS IS-05 and activates it, at the port
+# spec.integrations.nmos.endpoint declares (node-manifest section 6).
+# No health block is declared: the image serves no probe and no metric,
+# and emits no event. The node is live while its process runs
+# (node-manifest section 8.1).
+
+apiVersion: airchain.io/v1
+kind: Node
+metadata:
+  ref: example/test-pattern
+  name: test-pattern
+  version: 0.1.0
+  manifestVersion: '0.1'
+  publisher: example
+  license:
+    kind: free
+    summary: >
+      Apache-2.0. A GStreamer pipeline of open-source components: the MXL plugin
+      of the dmf-mxl/mxl project and Apache-2.0 NMOS elements. No runtime
+      entitlement; no commercial restrictions.
+    terms_url: https://github.com/AirChainLive/airchain/blob/main/LICENSE
+  image:
+    ref: example/test-pattern:0.1.0
+  homepage: https://github.com/AirChainLive/airchain/tree/main/docker/test-pattern
+  description: >
+    Generates a video test pattern, SMPTE colour bars by default, and a tone, and
+    writes them to MXL as one video flow and one audio flow. The tone is a 1 kHz
+    sine at -18 dBFS on both audio channels. Useful for demos, end-to-end
+    validation and bring-up tests when you need a known input. Multi-arch Docker
+    image; no external dependencies.
+  tags:
+    - generator
+    - test
+    - demo
+    - quickstart
+    - smpte-bars
+    - tone
+    - mxl
+    - gstreamer
+spec:
+  role: generator
+  provisioning:
+    type: container
+    image: ghcr.io/airchainlive/test-pattern:0.1.0
+    platforms:
+      - linux/amd64
+      - linux/arm64
+    user: '1000:1000'
+  inputs: []
+  outputs:
+    - id: video_out
+      displayName: Video (MXL)
+      media:
+        type: video/v210
+        constraints:
+          width: [1280, 1920]
+          height: [720, 1080]
+          frameRates: [29.97, 59.94, 25, 50]
+    - id: audio_out
+      displayName: Audio (MXL)
+      required: false
+      media:
+        type: audio/float32
+        constraints:
+          sampleRates: [48000]
+          channels: [2]
+  settingsEndpoint:
+    port: 8080
+    path: /settings
+  config:
+    - id: width
+      displayName: Width
+      type: integer
+      default: 1920
+      range: [320, 3840]
+      unit: px
+      requiresRestart: true
+    - id: height
+      displayName: Height
+      type: integer
+      default: 1080
+      range: [240, 2160]
+      unit: px
+      requiresRestart: true
+    - id: frame_rate
+      displayName: Frame Rate
+      description: >
+        Output frame rate in fps. 29.97 = NTSC; 25 = PAL.
+      type: enum
+      values: [29.97, 59.94, 25, 50, 24]
+      default: 29.97
+      requiresRestart: true
+    - id: pattern
+      displayName: Video Test Pattern
+      description: >
+        GStreamer videotestsrc pattern enum value. 0 = SMPTE color bars; 1 = snow;
+        18 = ball; 25 = SMPTE RP 219 bars; see videotestsrc docs for the full list.
+      type: integer
+      default: 0
+      range: [0, 25]
+      requiresRestart: true
+  resources:
+    requests:
+      cpu: 500m
+      memory: 256Mi
+  integrations:
+    mxl:
+      version: '>=1.1.0 <2.0.0'
+      role:
+        - writer
+      flowTypes:
+        - video
+        - audio
+      domain:
+        env: MXL_DOMAIN
+    nmos:
+      endpoint:
+        port: 3212
+  lifecycle:
+    startup:
+      typicalSeconds: 1
+      maxSeconds: 5
+      readinessSignal: Senders video_out and audio_out listed in the NMOS Node API
+    shutdown:
+      graceful: true
+      typicalSeconds: 1
+      signal: SIGTERM
+  license:
+    entitlement:
+      model: none
+    display:
+      name: Apache License 2.0
+      url: https://www.apache.org/licenses/LICENSE-2.0
+  ui:
+    displayName: Test Pattern (SMPTE bars and tone)
+    shortDescription: Synthetic test signal generator → MXL. Where the quickstart
+      starts.
+    longDescription: |
+      Generates a video test pattern, SMPTE colour bars by default,
+      and a tone, and writes them to MXL as one video flow and one
+      audio flow. The tone is a 1 kHz sine at -18 dBFS on both audio
+      channels. Use it at the head of any pipeline when you need a
+      known input: demos, bring-up, end-to-end validation.
+
+      Multi-arch (amd64 + arm64) container; no external dependencies.
+      A GStreamer pipeline with the MXL plugin of the [dmf-mxl/mxl]
+      project.
+
+      [dmf-mxl/mxl]: https://github.com/dmf-mxl/mxl
+    icon: builtin:test-card
+    categories:
+      - generator
+      - test
+      - demo
+    tags:
+      - smpte-bars
+      - tone
+      - quickstart
+      - mxl-writer
+    color: '#FFB300'
+    badge: community
+    config:
+      schemaRef: '#/spec/config'
+      layout:
+        groups:
+          - id: video
+            title: Video Format
+            fields:
+              - width
+              - height
+              - frame_rate
+              - pattern

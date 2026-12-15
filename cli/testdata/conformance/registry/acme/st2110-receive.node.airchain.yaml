@@ -1,0 +1,37 @@
+# Conformance registry: acme/st2110-receive, a free source node that
+# receives an ST 2110 video essence and writes it as an MXL flow. A
+# crossing into the graph is a node (principle 9).
+apiVersion: airchain.io/v1
+kind: Node
+metadata:
+  name: st2110-receive
+  version: 1.0.0
+  manifestVersion: "0.1"
+  publisher: acme
+  ref: acme/st2110-receive
+  license: { kind: free }
+spec:
+  role: source
+  provisioning:
+    type: container
+    image: registry.example.com/acme/st2110-receive:1.0.0
+  outputs:
+    - id: video_out
+      media: { type: video/v210 }
+  settingsEndpoint:
+    port: 8080
+  config:
+    - id: sender_id
+      type: string
+      requiresRestart: true
+  integrations:
+    mxl:
+      supported: true
+      role: [writer]
+      flowTypes: [video]
+    nmos:
+      endpoint:
+        port: 8080
+  license:
+    entitlement:
+      model: none

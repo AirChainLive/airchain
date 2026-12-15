@@ -1,0 +1,19 @@
+# Keys out of order; JCS sorts them by UTF-16 code units.
+spec:
+  zeta: last
+  alpha: first
+  "\uE000": private-use (sorts after the emoji in UTF-16, before it in UTF-8)
+  😀: emoji key
+  "\u00E9": precomposed e-acute
+  "e\u0301": e + combining acute (a different key; no Unicode normalization)
+metadata:
+  publisher: example
+  name: digest-vector
+  version: 1.0.0
+  description: "Grüße, 日本語, emoji 🎬, quote \" backslash \\ tab\t newline\n bell\a"
+  # The next value contains a raw U+2028 LINE SEPARATOR between two
+  # spaces. YAML 1.2 treats it as an ordinary character (YAML 1.1
+  # treated it as a line break); JCS does not escape it.
+  homepage: </script> and U+2028   stay as they are
+kind: Node
+apiVersion: airchain.io/v1

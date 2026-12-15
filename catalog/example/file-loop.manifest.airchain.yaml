@@ -1,0 +1,217 @@
+# Example: File Loop (looped single-file playback to MXL)
+#
+# Reads a single media file from disk, decodes it with GStreamer
+# playbin, and writes the decoded video to one MXL flow through the
+# `nmossink` element of NvNmos, which wraps the `mxlsink` element of the
+# gst-mxl-rs plugin from dmf-mxl/mxl. The node writes video only: it
+# writes no audio flow.
+#
+# When the file ends, it plays again from the start: playbin takes the
+# next play before the current one ends. A second, live pipeline writes
+# the flow at the output rate from the latest decoded frame, so the MXL
+# writer and the node's NMOS Sender stay as they are across the loop.
+#
+# Use cases: kiosk loops, demo material, soak-testing downstream nodes
+# with a known-good signal. Pairs with the `airchain preview` CLI verb
+# for a complete "file → MXL → preview" smoke loop.
+#
+# File-loop conforms video to the configured output_width/height/fps;
+# downstream consumers see the resampled rate, not the source.
+# playbin may pick NVDEC hardware decoders when present; a GPU is not
+# required (spec.resources.accelerators, use: optional).
+# Typical latency is one decode frame plus one MXL grain.
+#
+# Draft 0.1 shape: flow ids and the Domain path are not
+# configuration parameters. The runtime hands the node its Domain through
+# MXL_DOMAIN (spec.integrations.mxl.domain). It stages the id of each
+# flow the node reads or writes over NMOS IS-05 and activates it, at the
+# port spec.integrations.nmos.endpoint declares (node-manifest section 6).
+# No health block is declared: the image serves no probe and no metric,
+# and emits no event. The node is live while its process runs
+# (node-manifest section 8.1).
+
+apiVersion: airchain.io/v1
+kind: Node
+metadata:
+  ref: example/file-loop
+  name: file-loop
+  version: 0.1.0
+  manifestVersion: '0.1'
+  publisher: example
+  license:
+    kind: free
+    summary: >
+      Apache-2.0. Free for any use including commercial. Decodes with GStreamer's
+      bundled plugin-good/bad/ugly + libav set; ensure your input file's codec is
+      freely redistributable in your jurisdiction.
+    terms_url: https://github.com/AirChainLive/airchain/blob/main/LICENSE
+  image:
+    ref: example/file-loop:0.1.0
+  homepage: https://github.com/AirChainLive/airchain/tree/main/docker/file-loop
+  description: >
+    Loops a single media file from disk and publishes its video to one MXL flow.
+    When the file ends, playback starts again from the start of the file, in the
+    same pipeline. Supports common containers (mp4, mkv, mov, ts) and video codecs
+    (h264, h265, vp9) via GStreamer playbin.
+  tags:
+    - source
+    - file
+    - playback
+    - loop
+    - demo
+    - mxl
+    - gstreamer
+spec:
+  role: source
+  provisioning:
+    type: container
+    image: ghcr.io/airchainlive/file-loop:0.1.0
+    platforms:
+      - linux/amd64
+      - linux/arm64
+    user: '1000:1000'
+  inputs: []
+  outputs:
+    - id: video_out
+      displayName: Video (MXL)
+      media:
+        type: video/v210
+  storage:
+    - id: media
+      mountPath: /media
+      access: read
+      description: The media files the node can play.
+  settingsEndpoint:
+    port: 8080
+    path: /settings
+  config:
+    - id: input_file
+      displayName: Input File Path
+      description: >
+        Absolute path inside the container to the media file, under the `media`
+        storage: /media/clip.mp4, for example.
+      type: string
+      required: true
+      requiresRestart: true
+    - id: output_width
+      displayName: Output Width
+      type: integer
+      default: 1920
+      range: [320, 3840]
+      unit: px
+      requiresRestart: true
+    - id: output_height
+      displayName: Output Height
+      type: integer
+      default: 1080
+      range: [240, 2160]
+      unit: px
+      requiresRestart: true
+    - id: output_fps
+      displayName: Output Frame Rate
+      type: enum
+      values: [29.97, 59.94, 25, 50, 24]
+      default: 29.97
+      requiresRestart: true
+    - id: loop_mode
+      displayName: Loop Behavior
+      description: >
+        What the node does when the file ends. `seek-to-zero` is the default: the
+        node plays the file again from the start, without end, in the same
+        pipeline. `once` plays the file one time, and the node then exits.
+      type: enum
+      values:
+        - seek-to-zero
+        - once
+      default: seek-to-zero
+      requiresRestart: true
+  resources:
+    requests:
+      cpu: '1'
+      memory: 512Mi
+    accelerators:
+      # Optional NVIDIA hardware decode: GStreamer playbin picks the
+      # NVDEC decoders when the runtime exposes an NVIDIA GPU, and falls
+      # back to software decode otherwise.
+      - kind: gpu
+        use: optional
+        vendor: nvidia
+        apis:
+          - name: nvdec
+  integrations:
+    mxl:
+      version: '>=1.1.0 <2.0.0'
+      role:
+        - writer
+      flowTypes:
+        - video
+      domain:
+        env: MXL_DOMAIN
+    nmos:
+      endpoint:
+        port: 3212
+  lifecycle:
+    startup:
+      typicalSeconds: 2
+      maxSeconds: 10
+      readinessSignal: Sender video_out listed in the NMOS Node API
+    shutdown:
+      graceful: true
+      typicalSeconds: 1
+      signal: SIGTERM
+  license:
+    entitlement:
+      model: none
+    display:
+      name: Apache License 2.0
+      url: https://www.apache.org/licenses/LICENSE-2.0
+  ui:
+    displayName: Loop a Media File to MXL
+    shortDescription: Read a file from disk, decode its video, loop it, publish to MXL.
+    longDescription: |
+      The easiest way to get the video of a media file into an
+      airchain pipeline. Put the file in the node's media storage,
+      name it in `input_file`, and the node plays its video into one
+      MXL flow, again and again.
+
+      When the file ends, the node plays it again from the start, in
+      the same pipeline, so the flow keeps going. Decodes with
+      GStreamer's plugin-good + plugin-bad + libav set.
+
+      For multi-file sequential playback see [`file-playlist`](./file-playlist).
+
+      Limitations:
+        * Video only. The node writes no audio flow.
+        * The output is BT.709, progressive, with square pixels,
+          whatever the file.
+        * Frame-rate conversion is `videorate` (drop / duplicate
+          nearest). For aesthetically smooth rate conversion use a
+          separate transform node post-file-loop.
+        * No PTP discipline. Loop boundaries are not phase-aligned to
+          wall-clock or upstream PTP.
+    icon: builtin:loop
+    categories:
+      - source
+      - file
+    tags:
+      - loop
+      - file
+      - playback
+      - mxl-writer
+    color: '#1976D2'
+    badge: community
+    config:
+      schemaRef: '#/spec/config'
+      layout:
+        groups:
+          - id: input
+            title: Input File
+            fields:
+              - input_file
+              - loop_mode
+          - id: output
+            title: Output Format
+            fields:
+              - output_width
+              - output_height
+              - output_fps

@@ -1,0 +1,83 @@
+# Example airchain: Quickstart (test pattern to file)
+#
+# The quickstart of this repository (examples/quickstart/) as an airchain
+# file. Two nodes of the open reference set and two connections:
+#
+#   test-pattern.video_out  ->  file-record.video_in
+#   test-pattern.audio_out  ->  file-record.audio_in
+#
+# What it does: example/test-pattern generates SMPTE colour bars at
+# 1920x1080 and 59.94 fps with a two-channel tone, and writes them to MXL
+# as one video flow and one audio flow. example/file-record reads both
+# flows, encodes H.264 and AAC, and writes one MP4 file into its
+# `recordings` storage.
+#
+# The settings are the ones the quickstart sends to each node
+# (examples/quickstart/settings/). The node ids are the quickstart's
+# service names.
+#
+# The file is complete for the flow it describes, and written to be
+# shared:
+#   - Both refs pin an exact version, so the file runs the same nodes
+#     wherever it is imported.
+#   - It has no open input: the generator creates its content itself, so
+#     an importer links no source.
+#   - It names no secret, and neither node needs a licence.
+#   - It carries no MXL Domain path, no flow id and no storage location.
+#     The platform that runs the file supplies the Domain and the flow
+#     ids, and decides where the recorder's `recordings` storage lives.
+#     /recordings/output.mp4 is a path inside that storage, which the
+#     file-record manifest declares (spec.storage[]).
+
+apiVersion: airchain.io/v1
+kind: Airchain
+
+metadata:
+  name: quickstart
+  version: 0.1.0
+  manifestVersion: "0.1"
+  publisher: example
+  ref: example/quickstart
+  description: >
+    The airchain quickstart as a file: a test pattern with a tone, written to MXL
+    as one video flow and one audio flow, and recorded to one MP4 file. It needs
+    no outside signal, no secret and no licence, so it runs wherever it is
+    imported.
+  homepage: https://github.com/AirChainLive/airchain/tree/main/examples/quickstart
+  tags:
+    - quickstart
+    - demo
+    - test-pattern
+    - record
+    - mxl
+
+spec:
+  nodes:
+    # The generator: SMPTE colour bars and a tone, written to MXL.
+    - id: test-pattern
+      ref: example/test-pattern@0.1.0
+      displayName: Test Pattern
+      config:
+        width: 1920
+        height: 1080
+        frame_rate: 59.94
+        pattern: 0 # SMPTE colour bars
+
+    # The sink: both flows into one MP4 file. width, height and frame_rate
+    # are the format of the video flow it reads, the test pattern's.
+    - id: file-record
+      ref: example/file-record@0.1.0
+      displayName: Recorder
+      config:
+        output_file: /recordings/output.mp4
+        container_format: mp4
+        video_bitrate_kbps: 4000
+        video_preset: veryfast
+        audio_bitrate_kbps: 192
+        width: 1920
+        height: 1080
+        frame_rate: 59.94
+
+  connections:
+    - { from: test-pattern.video_out, to: file-record.video_in }
+    - { from: test-pattern.audio_out, to: file-record.audio_in }

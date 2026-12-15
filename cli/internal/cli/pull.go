@@ -9,6 +9,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/AirChainLive/airchain/cli/internal/licenses"
+	"github.com/AirChainLive/airchain/cli/internal/manifestdigest"
 	"github.com/AirChainLive/airchain/cli/internal/validate"
 )
 
@@ -22,25 +23,41 @@ func newPullCmd() *cobra.Command {
 	var strictLicense bool
 
 	c := &cobra.Command{
-		Use:           "pull <publisher>/<node>[@<version>]",
-		Short:         "Fetch a node manifest from the registry",
+		Use:           "pull <publisher>/<name>[@<version>]",
+		Short:         "Fetch a node manifest, a sub-chain or an airchain file from the registry",
 		SilenceErrors: true,
 		Long: `Pull resolves a ref against the configured registry and writes
-the manifest YAML to stdout (default) or to a file (--output).
+the document YAML to stdout (default) or to a file (--output).
+
+The ref names a node manifest (kind: Node), a sub-chain document
+(kind: Subchain) or an airchain file (kind: Airchain). All three live
+in one <publisher>/<name> namespace and come from the same registry
+endpoints. Pull prints the kind of the document it fetched.
 
 Ref forms:
-  acme/compositor               # latest stable version (uses /v1/resolve)
+  acme/compositor               # shorthand for acme/compositor@latest
+  acme/compositor@latest        # latest version that is not yanked
   acme/compositor@0.1.1         # exact version
   acme/compositor@^0.1          # semver range, latest matching
   acme/compositor@0.1.x         # partial wildcard
 
-Validation:
-  By default the fetched manifest is validated against the local
-  Node Manifest schema (docs/spec/node-manifest.schema.json) before
-  being written. Pass --no-validate to skip, or --schema-path <file>
-  to validate against a specific schema file.
+The name alone is a command-line shorthand: pull asks the registry for
+@latest. A ref in an airchain file always carries a version (spec Part 4).
 
-License enforcement (metadata.license.kind):
+Validation:
+  By default the fetched document is validated against the JSON
+  Schema for its kind before being written, with the schemas built
+  into the CLI: node-manifest.schema.json for kind Node,
+  subchain.schema.json for kind Subchain and airchain-spec.schema.json
+  for kind Airchain (copies of the files in docs/spec). A document of
+  any other kind is refused. Pass --no-validate to skip, or
+  --schema-path <file> to validate against a specific schema file.
+
+  When the ref was resolved (@latest or a range), the kind in the
+  resolve response must be the kind of the fetched document. A
+  mismatch fails the pull, with or without --no-validate.
+
+License enforcement (a node manifest's metadata.license.kind):
   free          → pulled without further checks.
   commercial    → requires a license token. Either pass
                   --license-token <token> for a one-shot pull, or
@@ -56,9 +73,14 @@ License enforcement (metadata.license.kind):
   SPDX string   → a manifest carrying ` + "`license: Apache-2.0`" + ` or a
                   similar identifier is treated as ` + "`free`" + ` (open-source).
 
+  A licence belongs to a media function. A sub-chain document and an
+  airchain file carry none, and pull applies no licence check to one.
+  Each node the document names carries its own licence, and pull
+  checks none of them.
+
 Configuration:
   --registry / $AIRCHAIN_REGISTRY_URL controls the registry URL;
-  default is http://localhost:3000 (the docker-compose surface).
+  default is https://airchain.live.
   --insecure permits plain http:// to non-loopback hosts.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -102,17 +124,24 @@ Configuration:
 			}
 
 			// Resolve to an exact version when not pinned, or when the
-			// caller used a range / wildcard.
-			if version == "" || strings.ContainsAny(version, "^~xX*") {
-				resolveRef := publisher + "/" + name
-				if version != "" {
-					resolveRef = resolveRef + "@" + version
-				}
+			// caller used a range / wildcard. The resolve response carries
+			// the manifest digest, which the fetched bytes must match, and
+			// the kind, which the fetched document must have.
+			var wantDigest, resolvedKind string
+			if version == "" {
+				// A ref always carries a version specifier (spec Part 4,
+				// registry-api §4.5); the bare name is a CLI shorthand.
+				version = "latest"
+			}
+			if version == "latest" || strings.ContainsAny(version, "^~xX*") {
+				resolveRef := publisher + "/" + name + "@" + version
 				resolved, err := client.Resolve(resolveRef)
 				if err != nil {
 					return NewExit(1, "resolve %s: %s", resolveRef, err.Error())
 				}
 				version = resolved.Version
+				wantDigest = resolved.ManifestDigest
+				resolvedKind = resolved.Kind
 				if version == "" {
 					return NewExit(1, "resolve %s: registry returned empty version", resolveRef)
 				}
@@ -122,33 +151,52 @@ Configuration:
 			if err != nil {
 				return NewExit(1, "fetch manifest: %s", err.Error())
 			}
+			if wantDigest != "" {
+				if err := manifestdigest.Verify(body, wantDigest); err != nil {
+					return NewExit(1, "%s/%s@%s: %s", publisher, name, version, err.Error())
+				}
+			}
 
+			// A ref names a node manifest, a sub-chain or an airchain.
+			// The document says which, and its kind picks the schema.
+			kind := documentKind(body)
 			if !noValidate {
-				if err := validateBytes(body, schemaPath); err != nil {
+				kind, err = validateBytes(body, schemaPath)
+				if err != nil {
 					return NewExit(1, "validation failed for %s/%s@%s: %s\n  re-run with --no-validate to bypass",
 						publisher, name, version, err.Error())
 				}
 			}
+			if resolvedKind != "" && resolvedKind != kind {
+				return NewExit(1, "%s/%s@%s: the registry resolved the ref as kind %s but served a document of kind %s",
+					publisher, name, version, resolvedKind, kind)
+			}
 
 			// License enforcement runs AFTER validation so the user
-			// gets the schema error first when both apply.
-			lic := readManifestLicense(body)
-			enforcement, err := enforceLicense(enforceArgs{
-				publisher:     publisher,
-				name:          name,
-				license:       lic,
-				oneShotToken:  oneShotToken,
-				storedMatches: storedMatches,
-				strict:        strictLicense,
-			})
-			if err != nil {
-				return err
+			// gets the schema error first when both apply. The gate
+			// reads metadata.license, the posture of a node manifest. A
+			// licence belongs to a media function: a sub-chain and an
+			// airchain carry none, so neither is gated, and pull checks
+			// none of the licences of the nodes they name.
+			var enforcement enforceResult
+			if kind != validate.KindSubchain && kind != validate.KindAirchain {
+				enforcement, err = enforceLicense(enforceArgs{
+					publisher:     publisher,
+					name:          name,
+					license:       readManifestLicense(body),
+					oneShotToken:  oneShotToken,
+					storedMatches: storedMatches,
+					strict:        strictLicense,
+				})
+				if err != nil {
+					return err
+				}
 			}
 
 			if sv != "" {
-				fmt.Fprintf(errOut, "fetched %s/%s@%s (schema=%s, %d bytes)\n", publisher, name, version, sv, len(body))
+				fmt.Fprintf(errOut, "fetched %s/%s@%s (kind=%s, schema=%s, %d bytes)\n", publisher, name, version, kind, sv, len(body))
 			} else {
-				fmt.Fprintf(errOut, "fetched %s/%s@%s (%d bytes)\n", publisher, name, version, len(body))
+				fmt.Fprintf(errOut, "fetched %s/%s@%s (kind=%s, %d bytes)\n", publisher, name, version, kind, len(body))
 			}
 			if enforcement.summary != "" {
 				fmt.Fprintf(errOut, "%s\n", enforcement.summary)
@@ -170,16 +218,16 @@ Configuration:
 	}
 
 	addRegistryFlags(c, &registryURL, &insecure)
-	c.Flags().StringVarP(&output, "output", "o", "", "write manifest to a file (default: stdout)")
-	c.Flags().BoolVar(&noValidate, "no-validate", false, "skip local schema validation of the fetched manifest")
-	c.Flags().StringVar(&schemaPath, "schema-path", "", "validate against a specific schema (default: route by metadata.manifestVersion)")
+	c.Flags().StringVarP(&output, "output", "o", "", "write the document to a file (default: stdout)")
+	c.Flags().BoolVar(&noValidate, "no-validate", false, "skip local schema validation of the fetched document")
+	c.Flags().StringVar(&schemaPath, "schema-path", "", "validate against a specific schema file (default: the built-in schema for the document's kind)")
 	c.Flags().StringVar(&licenseToken, "license-token", "", "one-shot license token for a commercial or unspecified (locked) node (not stored)")
 	c.Flags().BoolVar(&strictLicense, "strict-license", false, "escalate an unknown metadata.license.kind to a hard error (no effect on absent or unspecified licenses, which are always locked)")
 
 	return c
 }
 
-// parseRef splits "<publisher>/<node>[@<version>]" into its parts.
+// parseRef splits "<publisher>/<name>[@<version>]" into its parts.
 func parseRef(ref string) (publisher, name, version string, err error) {
 	ref = strings.TrimSpace(ref)
 	if ref == "" {
@@ -202,30 +250,29 @@ func parseRef(ref string) (publisher, name, version string, err error) {
 	return publisher, name, strings.TrimSpace(version), nil
 }
 
-// validateBytes runs the schema validator over an in-memory manifest
-// blob by writing it to a temp file (validate.File reads from disk,
-// so this is the simplest reuse path).
+// validateBytes runs the schema validator over a fetched document by
+// writing it to a temp file (validate.File reads from disk, so this is
+// the simplest reuse path), and returns the document's kind. A registry
+// serves node manifests, sub-chains and airchains; a valid document of
+// any other kind is an error.
 //
-// The temp file lives in the system tmp dir where no schema is
-// present, so the discovery walk is also started from cwd (see
-// schemaOptions); the schema itself is routed by the fetched
-// manifest's declared manifestVersion.
-func validateBytes(body []byte, schemaPath string) error {
+// The schema is picked by the fetched document's kind.
+func validateBytes(body []byte, schemaPath string) (string, error) {
 	tmp, err := os.CreateTemp("", "airchain-pull-*.yaml")
 	if err != nil {
-		return fmt.Errorf("temp: %w", err)
+		return "", fmt.Errorf("temp: %w", err)
 	}
 	defer os.Remove(tmp.Name())
 	if _, err := tmp.Write(body); err != nil {
 		_ = tmp.Close()
-		return fmt.Errorf("temp write: %w", err)
+		return "", fmt.Errorf("temp write: %w", err)
 	}
 	if err := tmp.Close(); err != nil {
-		return fmt.Errorf("temp close: %w", err)
+		return "", fmt.Errorf("temp close: %w", err)
 	}
-	res, err := validate.File(tmp.Name(), schemaOptions(schemaPath))
+	res, err := validate.File(tmp.Name(), validate.Options{SchemaPath: schemaPath})
 	if err != nil {
-		return err
+		return "", err
 	}
 	if !res.Valid {
 		var b strings.Builder
@@ -235,13 +282,29 @@ func validateBytes(body []byte, schemaPath string) error {
 			}
 			b.WriteString(iss.String())
 		}
-		return fmt.Errorf("manifest invalid: %s", strings.TrimSpace(b.String()))
+		return "", fmt.Errorf("%s invalid: %s", describeKind(res.Kind), strings.TrimSpace(b.String()))
 	}
-	return nil
+	if !validate.Published(res.Kind) {
+		return "", fmt.Errorf("document invalid: kind %q, expected Node, Subchain or Airchain", res.Kind)
+	}
+	return res.Kind, nil
 }
 
-// manifestLicense is the parsed shape of `metadata.license` across
-// SPDX string and object forms. Exactly one of String /
+// documentKind reads the top-level kind of a fetched document without
+// validating it. A document that declares no kind is read as a node
+// manifest, as the validator reads it.
+func documentKind(body []byte) string {
+	var top struct {
+		Kind string `yaml:"kind"`
+	}
+	if err := yaml.Unmarshal(body, &top); err != nil || top.Kind == "" {
+		return validate.KindNode
+	}
+	return top.Kind
+}
+
+// manifestLicense is the parsed shape of a node manifest's
+// `metadata.license` across SPDX string and object forms. Exactly one of String /
 // Kind will be non-empty when license is declared.
 type manifestLicense struct {
 	String   string // SPDX string form
@@ -310,16 +373,20 @@ type enforceResult struct {
 	warning string
 }
 
-// enforceLicense applies the metadata.license.kind gate. Returns an
-// *ExitError when the pull should be blocked.
+// enforceLicense applies the metadata.license.kind gate of a node
+// manifest. Returns an *ExitError when the pull should be blocked.
 //
 // kind: unspecified and an absent metadata.license are both LOCKED:
 // treated exactly like commercial, so a publisher who never declared a
 // posture cannot leak a commercial node through an anonymous pull. The registry already reads
 // absent as unspecified and gates the pull; the CLI matches it so a
 // user never sees a local pass followed by a registry 401.
+//
+// A sub-chain document and an airchain file carry no licence and are
+// never passed to this gate.
 func enforceLicense(a enforceArgs) (enforceResult, error) {
 	res := enforceResult{}
+	const noun = "node"
 
 	// SPDX string form — treated as "free"
 	// semantically. Open-source license identifiers don't gate.
@@ -348,14 +415,14 @@ func enforceLicense(a enforceArgs) (enforceResult, error) {
 	case "commercial", "unspecified", "":
 		// We need either a one-shot token OR a stored license that
 		// covers (publisher, name).
-		lead := "This is a commercial node."
+		lead := fmt.Sprintf("This is a commercial %s.", noun)
 		posture := "Commercial"
 		switch kind {
 		case "unspecified":
-			lead = "This node's license posture is unspecified, which is locked and treated as commercial."
+			lead = fmt.Sprintf("This %s's license posture is unspecified, which is locked and treated as commercial.", noun)
 			posture = "Unspecified (locked; treated as commercial)"
 		case "":
-			lead = "This node declares no license (metadata.license is absent), which is locked and treated as commercial."
+			lead = fmt.Sprintf("This %s declares no license (metadata.license is absent), which is locked and treated as commercial.", noun)
 			posture = "Not declared (locked; treated as commercial)"
 		}
 		if a.oneShotToken == "" && len(a.storedMatches) == 0 {

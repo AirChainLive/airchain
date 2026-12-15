@@ -3,7 +3,6 @@ package cli
 import (
 	"fmt"
 	"io"
-	"os"
 
 	"github.com/spf13/cobra"
 
@@ -18,39 +17,58 @@ func newValidateCmd() *cobra.Command {
 
 	c := &cobra.Command{
 		Use:           "validate <file>",
-		Short:         "Validate an airchain manifest against the current Node Manifest JSON Schema",
+		Short:         "Validate a node manifest, airchain file or sub-chain against its JSON Schema",
 		SilenceErrors: true,
-		Long: `Validate parses a .manifest.airchain.yaml (or .airchain) file and
-checks it against the airchain Node Manifest JSON Schema,
-docs/spec/node-manifest.schema.json. The draft spec has one version:
-a manifest declares metadata.manifestVersion "0.1", and any other
-value is refused with a clear message.
+		Long: `Validate parses an airchain document and checks it against the
+JSON Schema for its kind:
 
-The schema is auto-discovered by walking up from the working
-directory, then from the manifest's directory, looking for
-docs/spec/node-manifest.schema.json. Override with --schema-path to
-validate against a specific schema file.
+  kind: Node       docs/spec/node-manifest.schema.json  (.manifest.airchain.yaml)
+  kind: Airchain   docs/spec/airchain-spec.schema.json  (.airchain)
+  kind: Subchain   docs/spec/subchain.schema.json       (.subchain.airchain.yaml)
+
+The draft spec has one version: a document declares
+metadata.manifestVersion "0.1", and any other value is refused with a
+clear message.
+
+This is the schema check. For an airchain file or sub-chain it does
+not resolve the referenced node manifests, so the validation rules
+that need them (airchain-spec.md Part 5) are not checked.
+
+The three schemas are built into the CLI, as copies of the files in
+docs/spec, so validate works in any directory. Pass --schema-path to
+validate against one specific schema file instead, whatever the
+document's kind.
 
 Quality gates (--quality):
-  Pass --quality to additionally run the airchain.live publish-time
+  Pass --quality to additionally run the registry publish-time
   quality gates documented in docs/spec/registry-api.md §10
   (description length, displayName non-triviality, license posture,
-  immutable image-ref tag, etc.). Errors fail the command; warnings
-  are advisory unless combined with --strict.
+  immutable image-ref tag, etc.). They apply to the three kinds a
+  registry publishes. A node manifest gets the node gates. A sub-chain
+  gets the gates on its description, tags, homepage and spec.ui, and
+  subchain_unpinned_ref, which warns about an inner ref wider than a
+  patch range. An airchain file gets the gates on its description,
+  tags and homepage, and airchain_unpinned_ref, which warns about a
+  node or sub-chain ref that is not an exact version. The licence
+  gates read a node manifest only: a licence belongs to a media
+  function. Errors fail the command; warnings are advisory unless
+  combined with --strict.
+
+  For an airchain file, --quality first checks the metadata a registry
+  requires on a published airchain and the schema leaves optional:
+  metadata.publisher, version and description. A file that lacks one
+  fails the command, and the gates are not run.
 
 Exit codes:
-  0   manifest is valid (and clean of quality errors when --quality is set)
-  1   manifest failed validation, or quality gates surfaced errors`,
+  0   document is valid (and clean of quality errors when --quality is set)
+  1   document failed validation, or quality gates surfaced errors`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			path := args[0]
 			out := cmd.OutOrStdout()
 			errOut := cmd.ErrOrStderr()
 
-			// Mirror publish.go: also search from cwd so a manifest
-			// outside the airchain repo (a test temp dir, a downstream
-			// author running from a checkout) still finds the schema.
-			res, err := validate.File(path, schemaOptions(schemaPath))
+			res, err := validate.File(path, validate.Options{SchemaPath: schemaPath})
 			if err != nil {
 				return NewExit(1, "%s", err.Error())
 			}
@@ -59,7 +77,7 @@ Exit codes:
 				for _, iss := range res.Issues {
 					fmt.Fprintln(errOut, iss.String())
 				}
-				return NewExit(1, "manifest failed validation")
+				return NewExit(1, "%s failed validation", describeKind(res.Kind))
 			}
 
 			fmt.Fprintf(out, "✓ valid: %s\n", path)
@@ -67,41 +85,63 @@ Exit codes:
 			if !qualityFlag {
 				return nil
 			}
+			// Only a document checked against one pinned --schema-path
+			// can have a kind no registry publishes.
+			if !validate.Published(res.Kind) {
+				fmt.Fprintf(errOut, "  --quality skipped: the quality gates apply to node manifests, sub-chains and airchain files, not kind %s\n", res.Kind)
+				return nil
+			}
 
+			// A registry requires metadata on a published airchain that
+			// the chain schema leaves optional. It refuses a file
+			// without it before it applies any gate, and so does this.
+			if missing := validate.MissingPublishMetadata(res.Decoded); len(missing) > 0 {
+				printMissingPublishMetadata(errOut, path, missing)
+				return NewExit(1, "%s lacks metadata a registry requires on a published airchain", describeKind(res.Kind))
+			}
+
+			// quality.Check picks the gates by the document's kind.
 			findings := quality.Check(res.Decoded)
 			printFindings(out, errOut, findings)
 			if quality.HasErrors(findings) {
-				return NewExit(1, "manifest failed quality gates")
+				return NewExit(1, "%s failed quality gates", describeKind(res.Kind))
 			}
 			if strict && quality.HasWarnings(findings) {
-				return NewExit(1, "manifest has quality warnings (--strict)")
+				return NewExit(1, "%s has quality warnings (--strict)", describeKind(res.Kind))
 			}
 			return nil
 		},
 	}
 
 	c.Flags().StringVar(&schemaPath, "schema-path", "",
-		"validate against this schema file (default: docs/spec/node-manifest.schema.json, found by walking up)")
+		"validate against this schema file (default: the built-in schema for the document's kind)")
 	c.Flags().BoolVar(&qualityFlag, "quality", false,
-		"additionally run airchain.live publish-time quality gates (see docs/spec/registry-api.md §10)")
+		"additionally run the registry publish-time quality gates (see docs/spec/registry-api.md §10)")
 	c.Flags().BoolVar(&strict, "strict", false,
 		"with --quality: treat warnings as errors")
 
 	return c
 }
 
-// schemaOptions builds the validate.Options every command shares: an
-// explicit --schema-path pins one schema file; otherwise the schema is
-// discovered by walking up from the working directory first, then from
-// the manifest's own directory.
-func schemaOptions(schemaPath string) validate.Options {
-	opts := validate.Options{SchemaPath: schemaPath}
-	if schemaPath == "" {
-		if cwd, err := os.Getwd(); err == nil {
-			opts.SearchDir = cwd
-		}
+// describeKind names a document kind for messages. A document with no
+// kind was checked as a node manifest.
+func describeKind(kind string) string {
+	switch kind {
+	case validate.KindAirchain:
+		return "airchain file"
+	case validate.KindSubchain:
+		return "sub-chain"
 	}
-	return opts
+	return "manifest"
+}
+
+// printMissingPublishMetadata lists the metadata a registry requires on
+// a published airchain that the file at path lacks.
+func printMissingPublishMetadata(stderr io.Writer, path string, missing []validate.Issue) {
+	fmt.Fprintf(stderr, "✗ missing publish metadata: %s\n", path)
+	for _, iss := range missing {
+		fmt.Fprintln(stderr, iss.String())
+	}
 }
 
 // printFindings renders quality.Finding entries with the same symbol set

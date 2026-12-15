@@ -3,28 +3,35 @@
 Time: ~15 minutes.
 
 This tutorial takes a reader from "I have a media service" to "I have a
-published manifest." We build a `loudness-monitor` analyzer node that
-reports BS.1770 LUFS values, then walk through the real publish flow on
-`airchain.live`.
+published manifest." We build a `loudness-monitor` sink node that
+reports BS.1770 LUFS values, then walk through the real publish flow
+against a registry. The examples use the public registry at
+`airchain.live`, the CLI's default; point the CLI at another with
+`--registry` or `AIRCHAIN_REGISTRY_URL`. Any registry that implements
+the [registry API](../spec/registry-api.md) works the same way.
 
 Two reference manifests are worth keeping open alongside:
 
-- **[`mxl-examples/hello-broadcast`](../../catalog/mxl-examples/hello-broadcast.manifest.airchain.yaml)**
-  — the canonical "first node" reference in the open reference set.
-  Tiny and openly licensed. Step 0 walks through it.
-- **[`test-pattern`](../spec/examples/test-pattern.node.airchain.yaml)**
-  — the canonical worked example in `docs/spec/examples/`, with every
-  section of the manifest populated. Step 8 uses it to show what a
-  fuller manifest adds.
+- **[`example/file-record`](../../catalog/example/file-record.manifest.airchain.yaml)**:
+  the recorder in the open reference set. It is a sink, like the node
+  this tutorial builds, and openly licensed. Step 0 walks through it.
+- **[`test-pattern`](../spec/examples/test-pattern.node.airchain.yaml)**:
+  the worked example of the specification
+  ([node-manifest.md §11](../spec/node-manifest.md#11-worked-example)).
+  It is the test pattern of the open reference set. Step 8 reads it
+  beside your manifest.
 
 **Prerequisites:**
 
 - A media service that consumes audio and reports loudness numbers. The
   fictional binary `loudness-monitor` is assumed to read from MXL,
   measure BS.1770 momentary / short-term / integrated LUFS, and surface
-  those numbers as JSON fields under `GET /metrics`.
+  those numbers as JSON fields under `GET /metrics`. It serves HTTP on
+  port 8080, and takes its settings there too, at `/settings` (Step 4).
+  Its NMOS Node API and Connection API are on the same port, under
+  `/x-nmos/` (Step 5).
 - A text editor.
-- The `airchain` CLI installed (`go install github.com/AirChainLive/airchain/cli@latest`
+- The `airchain` CLI installed (`go install github.com/AirChainLive/airchain/cli/cmd/airchain@latest`
   or build from source). Step 7 uses `airchain validate --quality` and
   `airchain publish --dry-run` directly.
 
@@ -37,16 +44,16 @@ authoritative text is [`node-manifest.md`](../spec/node-manifest.md)
 
 ---
 
-## Step 0: Read the canonical first node
+## Step 0: Read a reference node
 
 Before writing your own, open
-[`catalog/mxl-examples/hello-broadcast.manifest.airchain.yaml`](../../catalog/mxl-examples/hello-broadcast.manifest.airchain.yaml).
+[`catalog/example/file-record.manifest.airchain.yaml`](../../catalog/example/file-record.manifest.airchain.yaml).
 
-It exists for two reasons:
+The open reference set exists for two reasons:
 
-1. Anyone browsing airchain.live anonymously can see a real manifest
-   entry without needing a license token. The publisher slug is
-   `mxl-examples` precisely because every node under it is
+1. Anyone browsing a public registry anonymously can see a real manifest
+   entry without needing a licence token. The publisher slug is
+   `example` precisely because every node under it is
    `metadata.license.kind: free`.
 2. New authors writing their first node have a complete example to copy.
 
@@ -62,29 +69,37 @@ Note in particular:
 - `spec.ui.displayName` is distinct from the slug. The
   `displayName_trivial` quality gate rejects a Title-cased copy of the
   slug.
+- `spec.settingsEndpoint` says where a platform pushes the recorder's
+  settings, and `spec.storage` declares the directory it records into.
+  Your node gets a settings endpoint in Step 4. It reads and writes no
+  files, so it declares no storage.
 
-When you build your own, treat it as the template: the shape it shows is
-what the registry's quality gates expect.
+When you build your own, treat it as the template for identity, ports,
+settings and storage. It declares no `spec.health`, because its image
+serves no probe and no metric, and `airchain validate --quality` gives
+it the warning `no_health_block` for that. Your node reports its
+readings as health metrics, so it declares the block (Step 6).
 
 ---
 
 ## Step 1: Identify the role
 
 Before writing YAML, decide what *kind* of node this is. `spec.role` is
-required and takes one of six values:
+required and takes one of four values:
 
 | Role | Behavior |
 |---|---|
-| `source` | Produces media; expected to have zero media `inputs`. |
-| `transform` | Consumes and produces media. |
-| `sink` | Consumes media; expected to have zero media `outputs`. |
-| `analyzer` | Consumes media; produces *observations* (metrics, events, or data/event outputs). |
-| `control` | Drives other nodes via control messages. |
-| `utility` | Doesn't fit the above. The only role that may omit `integrations.mxl`. |
+| `source` | Brings media into MXL from outside; MUST declare at least one output port, and MAY declare input ports that carry a return feed out through the crossing. |
+| `generator` | Creates content itself, with no input and no media from outside; MUST declare at least one output port and no input port. |
+| `transform` | Reads flows and writes flows derived from them, whatever the output carries; MUST declare at least one input port and at least one output port. |
+| `sink` | Reads flows and writes none; MUST declare at least one input port and no output port. |
+
+The rules are normative in
+[node-manifest.md §1.1](../spec/node-manifest.md#11-roles).
 
 The `loudness-monitor` consumes one audio flow and emits LUFS numbers
-as health metrics. It does not transform the audio downstream. That is
-the canonical **analyzer** shape.
+as health metrics. It reads a flow and writes none. That is a **sink**:
+a meter that reports only through `spec.health`.
 
 Start the manifest:
 
@@ -96,21 +111,21 @@ metadata:
   name: loudness-monitor
   version: 1.0.0
   manifestVersion: "0.1"
-  publisher: example
-  ref: example/loudness-monitor
+  publisher: acme
+  ref: acme/loudness-monitor
   license:
     kind: free
     summary: "Apache-2.0. Anyone may pull and run."
     terms_url: https://www.apache.org/licenses/LICENSE-2.0
   image:
-    ref: example/loudness-monitor:1.0.0
+    ref: acme/loudness-monitor:1.0.0
   description: >
     BS.1770 loudness monitor. Reads one MXL audio flow and reports
     momentary, short-term and integrated loudness as health metrics.
   tags: [audio, loudness, bs1770, r128]
 
 spec:
-  role: analyzer
+  role: sink
 
   ui:
     displayName: Loudness Monitor (BS.1770)
@@ -130,11 +145,11 @@ Why each field:
 
 - `manifestVersion: "0.1"` is required and is the only legal value while
   the spec is unreleased. A runtime rejects anything else.
-- `publisher: example` is the registry namespace and is required. For a
-  real node, use your org slug. `ref`, when present, MUST equal
+- `publisher: acme` is the registry namespace and is required. For a
+  real node, use your org slug. `ref` is required and MUST equal
   `<publisher>/<name>`.
 - `metadata.license.kind: free` declares the licensing posture: anyone may
-  pull and run this node. Use `commercial` if you require a license token
+  pull and run this node. Use `commercial` if you require a licence token
   or paid agreement. **Distinct from `spec.license`** (the run-time
   entitlement), which is set in Step 6.
 - `spec.ui.displayName` is the human-readable label the registry and
@@ -144,8 +159,9 @@ Why each field:
   proxy resolves; `spec.provisioning.image` is the wire reference the
   runtime pulls. The two may differ.
 
-This starter does not validate yet: a non-`utility` node must declare
-`spec.integrations.mxl`, which Step 5 adds.
+This starter does not validate yet: a sink must declare an input port,
+which Step 2 adds, and every node must declare `spec.integrations.mxl`,
+which Step 5 adds.
 
 ---
 
@@ -172,7 +188,7 @@ spec:
 
 Why:
 
-- `required: true` because the analyzer cannot do anything useful
+- `required: true` because the monitor cannot do anything useful
   without audio. Validators will refuse to start an airchain that does
   not wire `audio_in`.
 - `maxConnections: 1` because the BS.1770 measurement only operates on
@@ -191,27 +207,27 @@ Why:
 
 ## Step 3: Declare the output
 
-The node is a "pure sink" from the airchain graph's perspective: it does
-not re-emit the audio downstream and has no data or event output. Its
-observations land in `spec.health.metrics` (Step 6).
+The node writes no flow: it does not re-emit the audio downstream and
+has no data or event output. Its observations land in
+`spec.health.metrics` (Step 6).
 
 ```yaml
 spec:
   outputs: []
 ```
 
-That is correct. An empty array is valid.
+That is correct. An empty array is valid, and so is leaving `outputs`
+out.
 
-A small variation: a metering node can optionally pass the audio
-through unchanged so downstream nodes can consume the metered audio, by
-declaring an `audio_out` port. For this tutorial, keep `outputs: []`.
-Pure sink is the simpler shape and lets the role rule apply cleanly.
+A variation: a metering node can declare an output port, to pass the
+audio on or to write its readings as a data flow. A node that writes a
+flow derived from what it reads is a `transform`, not a `sink`, so its
+`spec.role` changes with it. For this tutorial, keep `outputs: []`.
 
-> A `role: analyzer` node MUST declare at least one data or event output
-> or at least one metric under `spec.health.metrics`.
-> — [node-manifest.md §13](../spec/node-manifest.md#13-open-questions)
+> A `sink` MUST declare at least one input port and no output port.
+> — [node-manifest.md §1.1](../spec/node-manifest.md#11-roles)
 
-We satisfy the rule via the metrics in Step 6.
+The input from Step 2 and the empty `outputs` satisfy the rule.
 
 ---
 
@@ -224,8 +240,15 @@ The operator-facing knobs are:
   visible to flag drift).
 - The integration window in seconds.
 
+A node that has settings also says where a platform pushes them:
+`spec.settingsEndpoint`.
+
 ```yaml
 spec:
+  settingsEndpoint:
+    port: 8080
+    path: /settings
+
   config:
     - id: target_lufs
       displayName: Target LUFS
@@ -250,13 +273,28 @@ spec:
 
 Notes on the choices:
 
+- **Settings are pushed over HTTP.** The platform sends `PUT /settings`
+  on port 8080 with a JSON object keyed by setting id, so a change of
+  value does not restart the container. The binary answers `200` with
+  the values in force, or `422` with
+  `{ "errors": { "<id>": "<reason>" } }` when it refuses a value, and
+  then applies none of the request. `GET /settings` answers with the
+  values in force. At start the binary applies no settings and reads no
+  flow until its first successful `PUT`, which carries the complete set:
+  the chain file's values, and the defaults below for the rest. The
+  schema requires `settingsEndpoint` as soon as `config` has one entry.
+  The full rules are in
+  [node-manifest.md §8.2](../spec/node-manifest.md#82-specconfig-and-specsettingsendpoint).
+- **Both settings apply at once.** Neither is marked
+  `requiresRestart`, so a new target or window takes effect with no
+  restart. A setting the binary could only read at start would carry
+  `requiresRestart: true`.
 - **No MXL plumbing in config.** A manifest never carries a Domain path
   or a flow id, including in `spec.config`
   ([node-manifest.md §3](../spec/node-manifest.md#3-a-node-is-an-mxl-node)).
   The runtime hands the node its Domain through an environment variable
-  (Step 5) and the flow ids it reads; the node derives the ids of flows
-  it writes. Parameters like `mxl_domain_path` or `mxl_audio_in_flow_id`
-  MUST NOT be declared.
+  and stages its flow ids over IS-05 (Step 5). Parameters like
+  `mxl_domain_path` or `mxl_audio_in_flow_id` MUST NOT be declared.
 - **Every numeric has a `range`.** Without one, editors render an
   unbounded text field and operators type garbage. `target_lufs`
   ranges over the practical broadcast range (-36 to -10 LUFS).
@@ -274,8 +312,10 @@ Internal debug toggles belong in the binary's own config file.
 ## Step 5: Declare MXL and NMOS
 
 The manifest tells the runtime and the registry how the node uses MXL and
-which NMOS interfaces it speaks. The runtime handles registration and the
-Domain; the manifest declares *that* they happen.
+where it serves its NMOS APIs. Every node goes live over NMOS: the
+runtime pushes the settings, then stages the Domain and a flow id on
+each Sender and Receiver over IS-05 and activates it. The node reads or
+writes a flow only while that Receiver or Sender is active.
 
 ```yaml
 spec:
@@ -295,11 +335,10 @@ spec:
       domain:
         env: MXL_DOMAIN
     nmos:
-      supported: true
+      endpoint: { port: 8080 }
       is04: { version: ">=1.3" }
       is05: { version: ">=1.2" }
       is12: { supported: false }
-      bcp00703: true
     standards:
       - ITU-R BS.1770-4
       - EBU R 128
@@ -307,15 +346,27 @@ spec:
 
 Walk-through:
 
-- `integrations.mxl` is required for every role except `utility`.
+- `integrations.mxl` is required on every node, whatever its role.
   `role` is an array (`[reader]` because this node only consumes from
   MXL), and `flowTypes` lists the flow types it touches.
 - `domain.env: MXL_DOMAIN` names the environment variable through which
   the runtime hands the node its Domain path. The node MUST NOT assume a
   path.
-- `is04` and `is05` say the node speaks discovery and connection
-  management; BCP-007-03 needs IS-04 1.3 and IS-05 1.2 or later.
-  `bcp00703: true` declares the MXL transport parameters.
+- `integrations.nmos` is required on every node. `endpoint.port: 8080`
+  is where the binary serves its NMOS Node API and Connection API, the
+  port of its settings endpoint.
+- `is04` and `is05` give the versions the node implements. BCP-007-03,
+  which every node implements, needs IS-04 v1.3 and IS-05 v1.2 or
+  higher. The binary exposes one Receiver for `audio_in`, with BCP-004-01
+  Receiver Capabilities, and gives it the group hint
+  `urn:x-nmos:tag:grouphint/v1.0` with the value
+  `loudness-monitor:audio_in`. The role `audio_in` tells a platform
+  which input the Receiver is. It reads the flow only while that
+  Receiver is active
+  ([node-manifest.md §6](../spec/node-manifest.md#6-nmos-going-live-and-activation)).
+- `is07`, `is08` and `is11` are left out: each is present only when the
+  node supports that interface. `bcp008` is left out too, since the
+  binary implements no BCP-008 status monitor.
 - `is12: { supported: false }` is an explicit "no live property control
   today." Set this honestly. A later release of the node can flip it and
   add `is12.controlBlocks` binding live properties to config parameters.
@@ -326,8 +377,8 @@ Walk-through:
 
 ## Step 6: Declare health metrics and entitlement
 
-This is what an analyzer is *for*. Every observation the monitor emits
-goes here.
+This is what the monitor is *for*. Every observation it emits goes
+here.
 
 The fictional binary surfaces metrics as JSON fields under
 `GET /metrics`. That is not Prometheus, so each metric declares a
@@ -413,8 +464,8 @@ Walk-through:
   commercial node would use `byol` or `dsl` instead; see the
   [Node Authoring Guide §3.6](./node-authoring-guide.md#36-speclicense--run-time-entitlement).
 
-This block satisfies the analyzer rule from Step 3 — the node has at
-least one entry under `spec.health.metrics`.
+The node writes no flow, so this block is its whole report: a runtime
+collects the readings from `spec.health.metrics`.
 
 The full Step-1-through-Step-6 manifest:
 
@@ -426,21 +477,21 @@ metadata:
   name: loudness-monitor
   version: 1.0.0
   manifestVersion: "0.1"
-  publisher: example
-  ref: example/loudness-monitor
+  publisher: acme
+  ref: acme/loudness-monitor
   license:
     kind: free
     summary: "Apache-2.0. Anyone may pull and run."
     terms_url: https://www.apache.org/licenses/LICENSE-2.0
   image:
-    ref: example/loudness-monitor:1.0.0
+    ref: acme/loudness-monitor:1.0.0
   description: >
     BS.1770 loudness monitor. Reads one MXL audio flow and reports
     momentary, short-term and integrated loudness as health metrics.
   tags: [audio, loudness, bs1770, r128]
 
 spec:
-  role: analyzer
+  role: sink
 
   ui:
     displayName: Loudness Monitor (BS.1770)
@@ -467,6 +518,10 @@ spec:
       maxConnections: 1
 
   outputs: []
+
+  settingsEndpoint:
+    port: 8080
+    path: /settings
 
   config:
     - id: target_lufs
@@ -528,11 +583,10 @@ spec:
       domain:
         env: MXL_DOMAIN
     nmos:
-      supported: true
+      endpoint: { port: 8080 }
       is04: { version: ">=1.3" }
       is05: { version: ">=1.2" }
       is12: { supported: false }
-      bcp00703: true
     standards:
       - ITU-R BS.1770-4
       - EBU R 128
@@ -557,7 +611,7 @@ $ airchain validate loudness-monitor.manifest.airchain.yaml
 ```
 
 If schema validation passes, run the publish-time **quality gates** —
-the same checks airchain.live applies on `POST /v1/.../versions`:
+the same checks a registry applies on `POST /v1/.../versions`:
 
 ```sh
 $ airchain validate --quality loudness-monitor.manifest.airchain.yaml
@@ -569,8 +623,8 @@ $ airchain validate --quality loudness-monitor.manifest.airchain.yaml
 
 Warnings (`⚠`) don't block publish; errors (`✗`) do. Pass `--strict` to
 treat warnings as errors. The full table of codes is in
-[Node Authoring Guide §6.4](./node-authoring-guide.md#64-publish-time-quality-gates)
-and [`registry-api.md` §10](../spec/registry-api.md#10-publish-time-quality-gates-airchainlive).
+[Node Authoring Guide §6.1](./node-authoring-guide.md#61-publish-time-quality-gates)
+and [`registry-api.md` §10](../spec/registry-api.md#10-publish-time-quality-gates).
 
 If the file fails schema validation, the validator prints each issue
 with a line pointer. Common errors:
@@ -579,8 +633,12 @@ with a line pointer. Common errors:
   → kebab-case, not snake_case, in the manifest's `metadata.name`.
 - `metadata.manifestVersion` is not `"0.1"` → quote it; an unquoted
   `0.1` is a YAML number.
-- `spec.role: 'analyser' is not one of [...]`
-  → spelling. Use `analyzer` (American spelling), not `analyser`.
+- `spec.role: 'meter' is not one of [...]`
+  → the role says what the node does with flows, not what it is called.
+  A node that reads a flow and writes none is a `sink`.
+- `spec: missing properties: 'settingsEndpoint'` → a node with
+  `spec.config` entries declares where its settings are pushed (Step 4).
+- `metadata: missing properties: 'ref'` → `metadata.ref` is required.
 - An unknown key anywhere → every object is closed. Rename a vendor note
   to `x-<vendor>-<key>`, or remove it.
 
@@ -616,24 +674,42 @@ registry.
 
 ## Step 8: What a fuller manifest adds
 
-Open the canonical example,
+Open the worked example,
 [`docs/spec/examples/test-pattern.node.airchain.yaml`](../spec/examples/test-pattern.node.airchain.yaml).
-It is a source rather than an analyzer, but it shows sections your
-tutorial manifest left out. A production analyzer would consider the
-same ones.
+It is the test pattern of the open reference set: a generator, not a
+sink, built on the sample test source of the MXL project. It shows
+sections your tutorial manifest left out, and it leaves out what its
+image does not do. A production meter would consider each of them.
 
-### A flow definition on each port
+### What the example leaves out
 
-Each of its outputs carries a `media.flowDefinition`: the IS-04 Flow
-template the node writes, in the shape MXL's `flow_def.json` carries it
-(`format`, `media_type`, `grain_rate`, `sample_rate`, `channel_count`
-and so on). A registry renders it; a runtime may use it as the initial
-flow definition. Your input port could declare the flow it accepts the
-same way.
+The example declares no `spec.health`. Its tool serves no probe and no
+metric, so its manifest claims none. Your binary serves `/metrics`, so
+your manifest declares it. Both declare `integrations.nmos`, as every
+node does. A manifest states what the binary does.
+
+### Settings that need a restart
+
+Every setting of the example carries `requiresRestart: true`. Its tool
+takes its values when it starts, so a change restarts the node, and its
+flows stop and start again. Your two settings apply at once (Step 4).
+
+### A flow definition on a port
+
+A port may carry a `media.flowDefinition`: the IS-04 Flow template the
+node writes or accepts, in the shape MXL's `flow_def.json` carries it
+(`format`, `media_type`, and whatever else the node fixes, such as
+`interlace_mode` or `bit_depth`). The example carries none: the raster
+and the rate of its video flow are settings. A registry renders a
+template, and a runtime may use it as the initial flow definition. Your
+input port could declare the flow it accepts this way
+([node-manifest.md §4.3](../spec/node-manifest.md#43-flowdefinition-the-is-04-flow-template)).
 
 ### A data or event output
 
-An analyzer may publish its readings as a flow, not only as metrics.
+A meter may publish its readings as a flow, not only as metrics. It
+then writes a flow derived from what it reads, so its role is
+`transform`, not `sink`.
 Sporadic observations such as loudness readings belong on an MXL event
 port (`event/x-<vendor>:<name>`, `flowType: event`), and a continuous
 vendor payload on a data port with a vendor type that declares
@@ -642,12 +718,36 @@ so a registry labels an event port as reserved until then. See
 [`media-types.md`](../spec/media-types.md) and
 [node-manifest.md §5](../spec/node-manifest.md#5-data-and-event-ports).
 
+### Listeners and storage
+
+Your meter listens on no port for media or signalling from outside the
+platform, and keeps no files, so it declares neither of these. A node
+that needs them declares them in its manifest:
+
+- **`spec.listeners[]`** lists every port a container listens on for
+  media or signalling from outside the platform, such as an SRT
+  listener: `id`, `protocol` (`tcp` or `udp`), `port` and `description`.
+  The platform maps an outside address and port to each one and shows
+  them to the operator. A listening port is never a setting.
+- **`spec.storage[]`** lists the directories the platform provides:
+  `id`, `mountPath`, `access` (`read`, `write` or `read-write`) and
+  `description`. The recorder from Step 0 declares `/recordings`, and
+  its `output_file` setting names a file under that path.
+
+See [Node Authoring Guide §3.11 and §3.12](./node-authoring-guide.md#311-speclisteners--the-ports-the-node-listens-on).
+
 ### `spec.resources`, `spec.lifecycle` and `examples[]`
 
-The example declares CPU and memory requests (and the JT-DMF CRM
-manifest body under `resources.crm`), typical startup and shutdown
-times, and one `examples[]` entry — which also clears the `no_examples`
-quality warning from Step 7.
+The example declares CPU and memory requests, typical startup and
+shutdown times, and the signal it stops on. A node that has a JT-DMF
+CRM manifest carries its body under `resources.crm`
+([node-manifest.md §8.5](../spec/node-manifest.md#85-specresources)).
+
+The example sets `metadata.homepage`, which clears the
+`no_homepage_url` warning from Step 7. Neither manifest has an
+`examples[]` entry, so both get the `no_examples` warning. An entry is
+a name and a set of values keyed by setting id
+([`reference.md`](../spec/reference.md)).
 
 ### `spec.ui`, `spec.actions`, `spec.preview`
 
@@ -655,12 +755,15 @@ quality warning from Step 7.
 short and long descriptions, icon, categories, tags, colour, badge, and
 a grouped config layout. Your tutorial manifest sets the display name and
 descriptions; add an icon, categories and a config layout before you
-publish. `spec.actions` declares operator buttons (a "Reset Meter"
-action is the obvious one for this node); the dispatch wire protocol is
-not yet specified, but declaring actions lets an editor render them.
+publish, as the example does. `spec.actions` declares operator actions
+(a "Reset Meter" action is the obvious one for this node). Actions are part of the
+node's operator surface, what an operator uses while the node runs;
+declaring them lets a platform render them. A node that serves its own
+web GUI declares it in `spec.operatorSurface.gui`
+([Node Authoring Guide §3.10](./node-authoring-guide.md#310-specoperatorsurface--the-operator-surface)).
 Declare `spec.preview` only when the binary really serves a preview
-stream. Field tables for all three are in
-[`reference.md`](../spec/reference.md).
+stream. Field tables for `spec.ui`, `spec.actions` and `spec.preview`
+are in [`reference.md`](../spec/reference.md).
 
 ### Front-loaded surprises
 
@@ -684,9 +787,11 @@ faster than they would in the diff.
 
 A working manifest that:
 
-- Declares a `role: analyzer` node with one MXL audio input.
+- Declares a `role: sink` node with one MXL audio input and no output.
 - Exposes operator-tunable target LUFS and integration window, and no
   MXL plumbing.
+- Takes its settings over its settings endpoint, with no restart when a
+  value changes.
 - Reports four LUFS / counter metrics with `source.transport: json-field`.
 - Speaks NMOS IS-04 + IS-05 and declares its MXL use and Domain variable.
 - Is licensed Apache-2.0 with no run-time entitlement.
@@ -696,12 +801,12 @@ A working manifest that:
 
 Once your manifest passes schema + quality gates, publish it:
 
-1. **Get a Personal Access Token (PAT).** Sign in to airchain.live with
-   GitHub, visit `/profile/tokens`, click "Create token", scope it to
-   `publish:<your-publisher>`, copy the plaintext (shown ONCE) into
-   `~/.config/airchain/credentials.toml` — or run `airchain login`,
-   which opens a browser to do this for you and writes the credentials
-   file automatically.
+1. **Get a Personal Access Token (PAT).** Sign in to your registry,
+   create a token with the `publish:write` scope, and run
+   `airchain login --registry <registry URL>`, which stores it in
+   `~/.config/airchain/credentials.toml`. (On airchain.live you sign in
+   with GitHub and create the token under `/profile/tokens`; the
+   plaintext is shown once.)
 
 2. **Replace `example` with your publisher slug** in `metadata.publisher`,
    `metadata.ref`, `metadata.image.ref`, and any reference inside
@@ -713,39 +818,50 @@ Once your manifest passes schema + quality gates, publish it:
    ```sh
    $ airchain publish loudness-monitor.manifest.airchain.yaml
 
-   ✓ valid: loudness-monitor.manifest.airchain.yaml
    ⚠ no_examples — examples block is missing or empty — recommended for new manifests
-   ✓ published — https://airchain.live/nodes/<publisher>/loudness-monitor@1.0.0
+   publishing <publisher>/loudness-monitor@1.0.0 to https://airchain.live ...
+   ✓ published <publisher>/loudness-monitor@1.0.0
+     manifest: https://airchain.live/api/v1/nodes/<publisher>/loudness-monitor@1.0.0/manifest.yaml
+     digest:   sha256:…
+     page:     https://airchain.live/nodes/<publisher>/loudness-monitor
    ```
 
    On a 422 (`QUALITY_GATE_FAILED`) the CLI surfaces the failing
    gates from the server and exits non-zero. On a 409 (version
    collision) bump `metadata.version` and retry.
 
-### What you see on the dashboard after publish
+### What you see on the registry after publish
 
-Your published node lands on three surfaces of airchain.live:
+On airchain.live (other registries have their own pages), your
+published node lands on three surfaces:
 
-- **Public detail page** at `/nodes/<publisher>/loudness-monitor` —
+- **Public detail page** at `/media-functions/<publisher>/loudness-monitor` —
   shows `spec.ui.displayName`, the rendered long description, the
-  license badge (`free`/`commercial`/`unspecified`) computed from
-  `metadata.license.kind`, the publisher tier badge (community /
-  Verified / Enterprise), and the version history.
+  licence badge (`free`/`commercial`/`unspecified`) computed from
+  `metadata.license.kind`, the publisher's badge (Verified or
+  Enterprise; a community publisher shows none), and the version
+  history.
 - **Publisher manage page** at `/publishers/<publisher>/manage` —
   the Nodes tab lists every node under the publisher with their
-  latest version and a per-version "Yank" button. Yanking marks a
-  version as yanked; the manifest stays downloadable but the
-  registry skips it for unpinned `<node>` resolution.
+  latest version and a per-version "Yank" button. A yank takes a
+  version out of range resolution (`^1.0.0`, `@latest`); an exact pin
+  still fetches it, so chains deployed against it keep working
+  ([`registry-api.md` §5.3](../spec/registry-api.md#53-yank-a-version)).
+  A yanked version can be deleted through the API; an exact pin to a
+  deleted version answers `410 VERSION_DELETED`.
+  A yank is not a deprecation: to retire a node, publish a newer
+  version that carries `metadata.deprecated`.
 - **Per-version manifest viewer** at
-  `/nodes/<publisher>/loudness-monitor?version=1.0.0` — syntax-
+  `/media-functions/<publisher>/loudness-monitor?version=1.0.0` — syntax-
   highlighted YAML viewer, raw `manifest.yaml` link, sha256.
 
-The license fields you set drive what the public detail page renders:
+The licence fields you set drive what the public detail page renders:
 
 - `kind: free` → "Free" badge; OCI proxy allows anonymous pulls.
 - `kind: commercial` → "Commercial" badge with `terms_url` and
   `contact` rendered as actionable links; OCI proxy gates pulls
-  behind a license token.
+  behind a licence token. Publishing a commercial node requires a
+  verified publisher.
 - `kind: unspecified` → treated exactly like `commercial` (locked), with
   a warning banner.
 
@@ -754,9 +870,9 @@ The license fields you set drive what the public detail page renders:
 - For the licensing options summarized above, see
   [Node Authoring Guide §3.7](./node-authoring-guide.md#37-metadatalicense--licensing-posture).
 - For the publisher tier badge logic, see
-  [Node Authoring Guide §6.5](./node-authoring-guide.md#65-publisher-tiers--verification).
+  [Node Authoring Guide §6.2](./node-authoring-guide.md#62-publisher-tiers--verification).
 - For the OCI proxy behavior described above, see
-  [`registry-api.md` §12](../spec/registry-api.md#12-oci-distribution-spec-v2-proxy-phase-3).
+  [`registry-api.md` §12](../spec/registry-api.md#12-oci-distribution-spec-v2-proxy).
 
 ---
 
@@ -771,6 +887,14 @@ The license fields you set drive what the public detail page renders:
   unreleased) and
   [`node-manifest.schema.json`](../spec/node-manifest.schema.json).
 - **Browse real manifests**: the open reference set under
-  [`catalog/mxl-examples/`](../../catalog/mxl-examples/), the worked examples
+  [`catalog/example/`](../../catalog/example/), the worked examples
   in [`docs/spec/examples/`](../spec/examples/), and every vendor's
   published nodes on the registry.
+- **Put a node in a flow**: an airchain file names nodes by ref and
+  connects them. The open reference set holds two,
+  [`quickstart.airchain`](../../catalog/example/quickstart.airchain) and
+  [`file-playout.airchain`](../../catalog/example/file-playout.airchain).
+  An airchain is published to a registry, found there and pulled from
+  it, as a node manifest is
+  ([`airchain-spec.md`](../spec/airchain-spec.md) Part 2, "Sharing an
+  airchain").

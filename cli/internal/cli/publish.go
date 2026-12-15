@@ -9,6 +9,7 @@ import (
 	"github.com/spf13/cobra"
 	"gopkg.in/yaml.v3"
 
+	"github.com/AirChainLive/airchain/cli/internal/manifestdigest"
 	"github.com/AirChainLive/airchain/cli/internal/quality"
 	"github.com/AirChainLive/airchain/cli/internal/registry"
 	"github.com/AirChainLive/airchain/cli/internal/validate"
@@ -25,16 +26,24 @@ func newPublishCmd() *cobra.Command {
 	var skipQuality bool
 
 	c := &cobra.Command{
-		Use:           "publish <manifest-file>",
-		Short:         "Publish a node manifest to the registry",
+		Use:           "publish <file>",
+		Short:         "Publish a node manifest, a sub-chain or an airchain file to the registry",
 		SilenceErrors: true,
-		Long: `Publish validates a manifest YAML file against the local Node
-Manifest schema (docs/spec/node-manifest.schema.json; see 'airchain
-validate --help'), then POSTs it to
-/api/v1/nodes/{publisher}/{name}/versions per registry-api §5.1.
+		Long: `Publish validates a node manifest (kind: Node), a sub-chain
+document (kind: Subchain) or an airchain file (kind: Airchain) against
+the local JSON Schema for its kind (see 'airchain validate --help'),
+then POSTs it to /api/v1/nodes/{publisher}/{name}/versions per
+registry-api §5.1. A sub-chain and an airchain file go to the same
+endpoint as a node manifest: the kind in the document tells the
+registry which one it is. A document of any other kind is refused.
 
-Publisher + node are read from metadata.publisher and metadata.name
-in the manifest unless --publisher / --node override them.
+A registry requires metadata.publisher, version and description on a
+published airchain. The chain schema leaves them optional, so publish
+checks them itself and refuses a file that lacks one, with or without
+--no-quality.
+
+Publisher and name are read from metadata.publisher and metadata.name
+in the document unless --publisher / --node override them.
 
 The X-Airchain-Schema-Version header is "0.1", the only version the
 draft spec defines.
@@ -46,7 +55,11 @@ Quality gates:
   Before contacting the registry, the CLI runs the publish-time
   quality gates documented in docs/spec/registry-api.md §10
   (description length, displayName non-triviality, license posture,
-  immutable image-ref tag, etc.). Errors fail the command BEFORE
+  immutable image-ref tag, etc.). A sub-chain gets the gates that
+  apply to a sub-chain, and subchain_unpinned_ref. An airchain file
+  gets the gates that apply to an airchain, and airchain_unpinned_ref
+  (see 'airchain validate --help'). The licence gates read a node
+  manifest only. Errors fail the command BEFORE
   any network I/O — the registry would reject them anyway, but the
   local check gives faster feedback. Warnings are advisory; pass
   --strict to treat them as errors. Pass --no-quality to skip the
@@ -55,14 +68,16 @@ Quality gates:
 
 Authentication:
   Reads the PAT for the configured registry from
-  ~/.config/airchain/credentials.toml (or $XDG_CONFIG_HOME /
-  ~/.airchain). Run 'airchain login' first.
+  ~/.config/airchain/credentials.toml (or under $XDG_CONFIG_HOME
+  when set). Run 'airchain login' first.
 
 Failures:
   4xx errors are surfaced verbatim including the spec-§7 details
   (per-field schema violations on 422, etc.). On 409 (version
   collision) the CLI prints a clear "bump your manifest version"
-  hint.`,
+  hint. On a 409 that carries KIND_MISMATCH the name is already
+  published as another kind, and the CLI says so: a name keeps the
+  kind of its first version.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			path := args[0]
@@ -78,11 +93,9 @@ Failures:
 			// know is invalid; the server will just 422 us anyway and
 			// it costs less to fail early.
 			//
-			// The schema is routed by the manifest's declared
-			// manifestVersion and discovered from cwd first, so a
-			// manifest outside the repo still resolves (see
-			// schemaOptions).
-			res, err := validate.File(path, schemaOptions(schemaPath))
+			// The schema is the built-in one for the document's kind,
+			// unless --schema-path names one.
+			res, err := validate.File(path, validate.Options{SchemaPath: schemaPath})
 			if err != nil {
 				return NewExit(1, "validate: %s", err.Error())
 			}
@@ -91,25 +104,38 @@ Failures:
 				for _, iss := range res.Issues {
 					fmt.Fprintln(errOut, iss.String())
 				}
-				return NewExit(1, "manifest failed local validation; refusing to publish")
+				return NewExit(1, "%s failed local validation; refusing to publish", describeKind(res.Kind))
+			}
+			// Only a document checked against one pinned --schema-path
+			// can be valid and have a kind no registry publishes.
+			if !validate.Published(res.Kind) {
+				return NewExit(1, "publish takes a node manifest (kind: Node), a sub-chain (kind: Subchain) or an airchain file (kind: Airchain), not kind %q", res.Kind)
+			}
+			// A registry requires metadata on a published airchain that
+			// the chain schema leaves optional. This is validation, not
+			// a quality gate, so --no-quality does not skip it.
+			if missing := validate.MissingPublishMetadata(res.Decoded); len(missing) > 0 {
+				printMissingPublishMetadata(errOut, path, missing)
+				return NewExit(1, "%s lacks metadata a registry requires on a published airchain; refusing to publish", describeKind(res.Kind))
 			}
 
 			// Quality gates (registry-api §10). Run unless explicitly
-			// skipped. The server applies the same rules; failing
+			// skipped. quality.Check picks the gates by the document's
+			// kind. The server applies the same rules; failing
 			// locally short-circuits a 422 round-trip.
 			var findings []quality.Finding
 			if !skipQuality {
 				findings = quality.Check(res.Decoded)
 				printFindings(out, errOut, findings)
 				if quality.HasErrors(findings) {
-					return NewExit(1, "manifest failed publish-time quality gates; refusing to publish")
+					return NewExit(1, "%s failed publish-time quality gates; refusing to publish", describeKind(res.Kind))
 				}
 				if strict && quality.HasWarnings(findings) {
-					return NewExit(1, "manifest has quality warnings (--strict); refusing to publish")
+					return NewExit(1, "%s has quality warnings (--strict); refusing to publish", describeKind(res.Kind))
 				}
 			}
 
-			// Pull publisher + name out of the manifest so the user
+			// Pull publisher + name out of the document so the user
 			// can `airchain publish foo.yaml` without flag noise.
 			meta, err := readManifestIdentity(path)
 			if err != nil {
@@ -122,12 +148,14 @@ Failures:
 				node = meta.name
 			}
 			if publisher == "" {
-				return NewExit(1, "no publisher: pass --publisher or set metadata.publisher in the manifest")
+				return NewExit(1, "no publisher: pass --publisher or set metadata.publisher in the document")
 			}
 			if node == "" {
-				return NewExit(1, "no node name: pass --node or set metadata.name in the manifest")
+				return NewExit(1, "no name: pass --node or set metadata.name in the document")
 			}
 
+			// The request is the same for every kind: one endpoint, the
+			// file's bytes as the body. The kind travels in the body.
 			if dryRun {
 				fmt.Fprintf(out, "DRY RUN — would POST to %s/api/v1/nodes/%s/%s/versions\n",
 					resolveRegistryURL(registryURL), publisher, node)
@@ -151,8 +179,11 @@ Failures:
 				ManifestYAML: body,
 			})
 			if err != nil {
+				if registry.IsKindMismatch(err) {
+					return NewExit(1, "%s\n  hint: %s/%s is already published as another kind. A name keeps the kind of its first version, so publish this %s under another name", err.Error(), publisher, node, describeKind(res.Kind))
+				}
 				if registry.IsConflict(err) {
-					return NewExit(1, "%s\n  hint: bump metadata.version in your manifest — the registry rejects republishes and out-of-order versions (spec §5.1.5)", err.Error())
+					return NewExit(1, "%s\n  hint: bump metadata.version in your manifest — the registry rejects republishes and out-of-order versions (registry-api.md §5.1)", err.Error())
 				}
 				if ae, ok := asAPIError(err); ok && len(ae.Details) > 0 {
 					var b strings.Builder
@@ -174,8 +205,17 @@ Failures:
 			if resp.ManifestURL != "" {
 				fmt.Fprintf(out, "  manifest: %s\n", resp.ManifestURL)
 			}
-			if resp.ManifestSHA256 != "" {
-				fmt.Fprintf(out, "  sha256:   %s\n", resp.ManifestSHA256)
+			if resp.ManifestDigest != "" {
+				fmt.Fprintf(out, "  digest:   %s\n", resp.ManifestDigest)
+				// The registry computes the digest from the canonical form
+				// (registry-api.md); a different local value means one
+				// side canonicalizes wrongly.
+				if local, err := manifestdigest.Digest(body); err == nil && local != resp.ManifestDigest {
+					fmt.Fprintf(errOut, "warning: registry digest %s differs from the local digest %s\n", resp.ManifestDigest, local)
+				}
+			}
+			if resp.URL != "" {
+				fmt.Fprintf(out, "  page:     %s\n", resp.URL)
 			}
 			for _, w := range resp.Warnings {
 				fmt.Fprintf(errOut, "warning [%s]: %s\n", w.Code, w.Message)
@@ -186,9 +226,9 @@ Failures:
 
 	addRegistryFlags(c, &registryURL, &insecure)
 	c.Flags().StringVar(&publisher, "publisher", "", "publisher slug (default: metadata.publisher)")
-	c.Flags().StringVar(&node, "node", "", "node name (default: metadata.name)")
+	c.Flags().StringVar(&node, "node", "", "node, sub-chain or airchain name (default: metadata.name)")
 	c.Flags().BoolVar(&dryRun, "dry-run", false, "validate + print what would be sent without making the request")
-	c.Flags().StringVar(&schemaPath, "schema-path", "", "validate against a specific schema file (default: docs/spec/node-manifest.schema.json, found by walking up)")
+	c.Flags().StringVar(&schemaPath, "schema-path", "", "validate against a specific schema file (default: the built-in schema for the document's kind)")
 	c.Flags().BoolVar(&strict, "strict", false, "treat publish-time quality warnings as errors")
 	c.Flags().BoolVar(&skipQuality, "no-quality", false, "skip the publish-time quality pre-flight (the server will still apply its gates)")
 

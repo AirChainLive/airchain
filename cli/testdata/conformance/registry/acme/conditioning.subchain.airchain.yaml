@@ -1,0 +1,46 @@
+# Conformance registry: acme/conditioning, a published sub-chain that
+# conforms a camera and taps it for scene features.
+apiVersion: airchain.io/v1
+kind: Subchain
+metadata:
+  name: conditioning
+  version: 1.0.0
+  manifestVersion: "0.1"
+  publisher: acme
+  ref: acme/conditioning
+spec:
+  params:
+    - id: width
+      type: integer
+      default: 1920
+      range: [640, 3840]
+    - id: framing
+      type: enum
+      values: [faces, wide]
+      default: faces
+  inputs:
+    - id: video_in
+      required: true
+      media: { type: video/v210 }
+  outputs:
+    - id: conformed
+      media: { type: video/v210 }
+    - id: features
+      media:
+        type: application/x-acme-scene-features
+        flowType: data
+        requiresSdkExtension: acme-mxl-features/1
+  nodes:
+    - id: conform
+      ref: acme/frame-conform@^1.0.0
+      config:
+        width: { $param: width }
+    - id: perception
+      ref: acme/perception-tap@^1.0.0
+      config:
+        framing: { $param: framing }
+  connections:
+    - { from: $inputs.video_in, to: conform.video_in }
+    - { from: conform.video_out, to: perception.video_in }
+    - { from: conform.video_out, to: $outputs.conformed }
+    - { from: perception.features, to: $outputs.features }

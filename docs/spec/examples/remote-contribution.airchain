@@ -1,26 +1,34 @@
 # Example: remote contribution feed (Airchain File 0.1).
 #
-# Demonstrates the second source kind and the surfaces around it:
-#   - spec.sources[] with kind: external-source — a reference to an ingest
-#     definition the runtime manages (SRT listener, in this case). The
-#     definition's URI, mode, latency and passphrase live in the runtime,
-#     not in this file: it is started and stopped independently of any
-#     graph and can feed several graphs at once.
-#   - The binding is resolved by NAME, not by a runtime-native id, so the
-#     same file lands on a rehearsal cluster and a show cluster.
-#   - spec.sources[] with kind: participant — a remote
-#     host the runtime admits and materializes as infrastructure it owns.
-#     Exactly an external
-#     source's shape: a stable name, an optional runtime id hint, video_out
-#     and audio_out. The return feed the host sees is written by the
-#     runtime, not authored here.
+# Demonstrates crossings that are not ST 2110, each one a node
+# (principle 9):
+#   - A remote guest arriving over SRT enters through acme/srt-receive, a
+#     role: source node with the SRT stack inside it. Its passphrase is a
+#     secret-ref config value: the id of a spec.secrets[] entry. The
+#     port the listener binds is not in this file: the node's manifest
+#     declares it (spec.listeners[]), and the platform maps an outside
+#     address and port to it.
+#   - A remote host is acme/guest-link, one node for the whole guest
+#     session: it writes the host's picture and sound, and its two return
+#     inputs take what the host sees and hears. The return feed is
+#     declared like any other destination: the programme picture goes to
+#     host.return_video, and the guest's audio (a mix-minus: everything but
+#     the host's own voice) to host.return_audio. Nothing reaches the host
+#     that the file does not connect. The path from host.return_video back
+#     to host.video_out runs through the host, outside the graph, so it is
+#     not a cycle (rule 9).
 #   - A commercial third-party node with a per-instance license pin
 #     (spec.nodes[].license.secretRef → spec.secrets[]).
-#   - A graph with no sink binding: its output leaves as SRT through a
-#     media function, so there is no external device to bind.
+#   - The output leaves as SRT through a distribution egress node.
 #
-# Compare studio-2110-program.airchain, which binds discovered NMOS
-# senders and receivers on an ST 2110 fabric.
+# Compare studio-2110-program.airchain, whose crossings are ST 2110 and
+# AES67 receive and send nodes.
+#
+# The file is published as acme/remote-contribution: its metadata carries
+# the publisher, the version and a description, and every ref pins an
+# exact version. Its two secrets are names, each with a description of
+# what it is for: on import the platform asks for each one, and whoever
+# imports the file supplies the value (Part 2, "Sharing an airchain").
 #
 # Refs are illustrative: example/* stands for whatever publisher supplies
 # the function, and example-vendor/compositor is a fictional vendor node.
@@ -31,66 +39,57 @@ kind: Airchain
 metadata:
   name: remote-contribution
   version: 1.0.0
+  publisher: acme
+  ref: acme/remote-contribution
   author: example-operations
   description: |
-    Remote guest arriving over SRT with a remote host as a participant,
+    Remote guest arriving over SRT with a remote host on a guest link,
     composited with the host as a PIP, mixed, watermarked,
     loudness-checked, and re-emitted to the distribution platform over
     SRT.
-  tags: [example, contribution, srt, participant, remote]
+  tags: [example, contribution, srt, guest, remote]
   manifestVersion: "0.1"
-  created: 2026-08-17T09:00:00Z
-  modified: 2026-10-02T09:00:00Z
+  created: "2026-08-17T09:00:00Z"
+  modified: "2026-10-02T09:00:00Z"
 
 spec:
   parameters:
-    - id: guest_source_name
-      type: string
-      default: studio-a-guest-srt
-      description: >
-        Name of the external source definition in the runtime's catalog,
-        within the deployment scope this file is applied to.
-    - id: host_participant_name
+    - id: host_session
       type: string
       default: studio-a-host
       description: >
-        Stable name of the remote host's participant in the runtime. Like
-        an external source, it is resolved by name, not by id.
+        Name of the remote host's session on the guest link, the name the
+        host joins with.
     - id: watermark_opacity
       type: number
       default: 0.35
       description: Watermark opacity, 0.0-1.0.
 
   requirements:
-    minRuntimeVersion: "1.4.0"
     totalLatencyBudgetMs: 1200
     deployment:
       type: hybrid
       zones: [facility-main]
 
-  sources:
+  nodes:
+    # --- Crossings in --------------------------------------------------------
     - id: guest
-      kind: external-source
+      ref: acme/srt-receive@1.0.0
       displayName: Remote Guest (SRT)
-      externalSource:
-        # `name` is the portable key and always wins. `protocol` is
-        # advisory — editors display it and validators may warn on a
-        # mismatch, but it selects no behavior.
-        name: ${parameters.guest_source_name}
-        protocol: srt
+      config:
+        mode: listener
+        latency_ms: 400
+        passphrase: guest_srt_passphrase
       layout: { x: 60, y: 220 }
 
     - id: host
-      kind: participant
-      displayName: Remote Host (participant)
-      # Same shape as an external source: `name` is the portable key and
-      # always wins; `id` would be a runtime hint only. No ref, no config,
-      # no licence: the runtime materializes the participant's own chain.
-      participant:
-        name: ${parameters.host_participant_name}
+      ref: acme/guest-link@1.0.0
+      displayName: Remote Host
+      config:
+        session: ${parameters.host_session}
       layout: { x: 60, y: 460 }
 
-  nodes:
+    # --- Media functions ----------------------------------------------------
     - id: pgm
       ref: example-vendor/compositor@1.0.0
       displayName: Guest + Host PIP
@@ -103,7 +102,7 @@ spec:
       layout: { x: 260, y: 180 }
 
     - id: mix
-      ref: example/audio-processor@1.0.0
+      ref: acme/audio-processor@1.0.0
       displayName: Guest + Host Mix
       config:
         output_channels: 2
@@ -112,9 +111,10 @@ spec:
     - id: watermark
       ref: community/watermark@1.2.0
       displayName: Station Watermark
-      # Per-instance entitlement pin. Without it the runtime falls back to
-      # scanning spec.secrets[].usedBy, which is ambiguous when one
-      # airchain runs several copies of the same commercial node.
+      # Per-instance licence pin: the secret that holds this instance's
+      # licence (rule 10). A spec.secrets[] entry whose usedBy lists the
+      # instance names it too; the pin is unambiguous when one airchain
+      # runs several copies of the same commercial node.
       license: { secretRef: watermark_license }
       config:
         image_url: https://assets.example.com/bug.png
@@ -126,15 +126,16 @@ spec:
       layout: { x: 520, y: 180 }
 
     - id: loudness
-      ref: example/r128-meter@1.0.0
+      ref: acme/r128-meter@1.0.0
       displayName: R128 Loudness
       config:
         standard: ebu-r128
         target_lufs: -23
       layout: { x: 520, y: 420 }
 
+    # --- Crossing out ---------------------------------------------------------
     - id: platform_out
-      ref: example/egress-gateway@1.0.0
+      ref: acme/egress-gateway@1.0.0
       displayName: Platform Distribution (SRT)
       config:
         destinationType: srt
@@ -149,9 +150,6 @@ spec:
       layout: { x: 820, y: 300 }
 
   connections:
-    # A kind: external-source binding always exposes video_out and
-    # audio_out — a runtime-managed ingest carries audio when the incoming
-    # stream does. A kind: participant binding exposes the same two ports.
     - { from: guest.video_out, to: pgm.video_in }
     - { from: host.video_out, to: pgm.pip_video_in }
     - { from: guest.audio_out, to: mix.audio_in_0 }
@@ -163,10 +161,18 @@ spec:
     - { from: watermark.video_out, to: platform_out.video_in }
     - { from: loudness.audio_out, to: platform_out.audio_in }
 
+    # The host's return feed: the host sees the programme and hears the
+    # guest.
+    - { from: watermark.video_out, to: host.return_video }
+    - { from: guest.audio_out, to: host.return_audio }
+
   secrets:
     - id: watermark_license
-      ref: vault://secrets/airchain/community/watermark/license
+      description: Licence key for community/watermark, issued by its publisher.
       usedBy: [watermark]
+    - id: guest_srt_passphrase
+      description: Passphrase shared with the remote guest for the SRT feed.
+      usedBy: [guest]
 
   editor:
     viewport: { x: 0, y: 0, zoom: 1.0 }

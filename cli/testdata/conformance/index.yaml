@@ -1,0 +1,250 @@
+# Conformance fixtures for airchain-spec.md Part 5, rules 1-21.
+#
+# Every file under chains/ is base.airchain plus one edit and fails the
+# rule named here. level says what catches it:
+#   schema     airchain-spec.schema.json alone rejects the file.
+#   validator  a resolving validator rejects it from the file alone.
+#   resolver   a resolving validator rejects it using registry/.
+#   runtime    the runtime decides, from its advertised capabilities.
+# expect is error, warning (advisory), report (error or warning, never
+# silence) or error-without-capability. alsoFails lists rules a fixture
+# cannot avoid failing as well.
+#
+# registry/ resolves offline: <publisher>/<name>@<any specifier> is
+# registry/<publisher>/<name>.node.airchain.yaml or
+# registry/<publisher>/<name>.subchain.airchain.yaml. Each name has one
+# version, 1.0.0. registryInvalid lists documents that are meant to fail
+# their own schema. gaps lists rules that have no fixture yet, with the
+# reason.
+
+gaps: []
+
+registryInvalid:
+  - file: registry/acme/local-leak.subchain.airchain.yaml
+    rule: 15
+    reason: A published sub-chain contains a local ref.
+  - file: registry/acme/open-leak.subchain.airchain.yaml
+    rule: 14
+    reason: An inner node of a published sub-chain carries openInputs.
+
+fixtures:
+  - file: chains/rule-01-unresolvable-ref.airchain
+    rule: 1
+    level: resolver
+    expect: error
+  - file: chains/rule-02-missing-output.airchain
+    rule: 2
+    level: resolver
+    expect: error
+  - file: chains/rule-03-missing-input.airchain
+    rule: 3
+    level: resolver
+    expect: error
+  - file: chains/rule-04-media-mismatch.airchain
+    rule: 4
+    level: resolver
+    expect: error
+  - file: chains/rule-05-required-input-unfed.airchain
+    rule: 5
+    level: resolver
+    expect: error
+  - file: chains/rule-06-config-type.airchain
+    rule: 6
+    level: resolver
+    expect: error
+  - file: chains/rule-07-undeclared-parameter.airchain
+    rule: 7
+    level: validator
+    expect: error
+  - file: chains/rule-08-duplicate-secret-id.airchain
+    rule: 8
+    level: validator
+    expect: error
+  - file: chains/rule-08-used-by-undeclared.airchain
+    rule: 8
+    level: validator
+    expect: error
+  - file: chains/rule-08-used-by-expanded-id.airchain
+    rule: 8
+    level: schema
+    expect: error
+  - file: chains/rule-08-secret-ref-setting-undeclared.airchain
+    rule: 8
+    level: resolver
+    expect: error
+  - file: chains/rule-09-cycle.airchain
+    rule: 9
+    level: validator
+    expect: error
+  - file: chains/rule-10-licence-secret-unnamed.airchain
+    rule: 10
+    level: resolver
+    expect: error
+  - file: chains/rule-10-instance-licence-unpinned.airchain
+    rule: 10
+    level: resolver
+    expect: error
+  - file: chains/rule-11-fabric-and-2022-7.airchain
+    rule: 11
+    level: schema
+    expect: error
+  - file: chains/rule-11-st2022-7-capability.airchain
+    rule: 11
+    level: runtime
+    expect: error-without-capability
+  - file: chains/rule-11-instance-fabric-and-2022-7.airchain
+    rule: 11
+    level: schema
+    expect: error
+  - file: chains/rule-11-instance-st2022-7-capability.airchain
+    rule: 11
+    level: runtime
+    expect: error-without-capability
+  - file: chains/rule-12-deprecated-ref.airchain
+    rule: 12
+    level: resolver
+    expect: error
+  - file: chains/rule-13-slash-in-id.airchain
+    rule: 13
+    level: schema
+    expect: error
+  - file: chains/rule-13-duplicate-id-same-kind.airchain
+    rule: 13
+    level: validator
+    expect: error
+  - file: chains/rule-13-duplicate-id-cross-kind.airchain
+    rule: 13
+    level: validator
+    expect: error
+  - file: chains/rule-14-input-fed-twice.airchain
+    rule: 14
+    level: validator
+    expect: error
+  - file: chains/rule-14-open-input-also-connected.airchain
+    rule: 14
+    level: validator
+    expect: error
+  - file: chains/rule-14-open-input-undeclared.airchain
+    rule: 14
+    level: resolver
+    expect: error
+  - file: chains/rule-14-open-input-in-body.airchain
+    rule: 14
+    level: schema
+    expect: error
+  - file: chains/rule-15-local-ref-undefined.airchain
+    rule: 15
+    level: validator
+    expect: error
+  - file: chains/rule-15-ref-not-a-subchain.airchain
+    rule: 15
+    level: resolver
+    expect: error
+  - file: chains/rule-15-local-cycle.airchain
+    rule: 15
+    level: validator
+    expect: error
+  - file: chains/rule-15-depth-five.airchain
+    rule: 15
+    level: validator
+    expect: error
+  - file: chains/rule-15-published-local-ref.airchain
+    rule: 15
+    level: resolver
+    expect: error
+  - file: chains/rule-16-unknown-param.airchain
+    rule: 16
+    level: resolver
+    expect: error
+  - file: chains/rule-16-param-value.airchain
+    rule: 16
+    level: resolver
+    expect: error
+  - file: chains/rule-16-param-without-default-unset.airchain
+    rule: 16
+    level: validator
+    expect: error
+  - file: chains/rule-16-undeclared-boundary-port.airchain
+    rule: 16
+    level: validator
+    expect: error
+  - file: chains/rule-16-boundary-output-on-to-side.airchain
+    rule: 16
+    level: validator
+    expect: error
+  - file: chains/rule-16-required-boundary-input-unfed.airchain
+    rule: 16
+    level: validator
+    expect: error
+    alsoFails: [5]
+  - file: chains/rule-17-chain-parameter-in-body.airchain
+    rule: 17
+    level: schema
+    expect: error
+  - file: chains/rule-17-undeclared-param-ref.airchain
+    rule: 17
+    level: validator
+    expect: error
+  - file: chains/rule-17-param-type.airchain
+    rule: 17
+    level: resolver
+    expect: error
+  - file: chains/rule-17-param-ref-in-chain-file.airchain
+    rule: 17
+    level: schema
+    expect: error
+  - file: chains/rule-18-inputs-on-to-side.airchain
+    rule: 18
+    level: schema
+    expect: error
+  - file: chains/rule-18-output-fed-twice.airchain
+    rule: 18
+    level: validator
+    expect: error
+  - file: chains/rule-18-undeclared-boundary-output.airchain
+    rule: 18
+    level: validator
+    expect: error
+  - file: chains/rule-18-input-feeds-nothing.airchain
+    rule: 18
+    level: validator
+    expect: warning
+  - file: chains/rule-18-boundary-member-in-body.airchain
+    rule: 18
+    level: schema
+    expect: error
+  - file: chains/rule-18-family-members-exceed-cardinality.airchain
+    rule: 18
+    level: resolver
+    expect: error
+    alsoFails: [2]
+  - file: chains/rule-19-error-inside-instance.airchain
+    rule: 19
+    level: resolver
+    expect: error
+    alsoFails: [6]
+  - file: chains/rule-20-product-not-in-expansion.airchain
+    rule: 20
+    level: resolver
+    expect: error
+  - file: chains/rule-20-product-not-byol.airchain
+    rule: 20
+    level: resolver
+    expect: error
+  - file: chains/rule-20-ref-with-version.airchain
+    rule: 20
+    level: schema
+    expect: error
+  - file: chains/rule-20-product-twice.airchain
+    rule: 20
+    level: validator
+    expect: error
+  - file: chains/rule-20-secret-undeclared.airchain
+    rule: 20
+    level: validator
+    expect: error
+    alsoFails: [10]
+  - file: chains/rule-21-boundary-media-mismatch.airchain
+    rule: 21
+    level: resolver
+    expect: error

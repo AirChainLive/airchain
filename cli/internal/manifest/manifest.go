@@ -51,7 +51,7 @@ type MetadataImage struct {
 
 // MetadataDeprecated models the metadata.deprecated block. Absent means
 // the node is current; present means a new or edited graph may not use
-// it (airchain-spec rule 14), and Replacement says what to use instead.
+// it (airchain-spec rule 12), and Replacement says what to use instead.
 type MetadataDeprecated struct {
 	Since       string `yaml:"since"       json:"since"`
 	Reason      string `yaml:"reason"      json:"reason"`
@@ -107,24 +107,25 @@ func (m Metadata) StructuredLicense() *MetadataLicense {
 
 // Spec covers spec.* fields used by inspect.
 type Spec struct {
-	Role            string           `yaml:"role"            json:"role"`
-	Provisioning    Provisioning     `yaml:"provisioning"    json:"provisioning"`
-	Requires        []string         `yaml:"requires"        json:"requires"`
-	RuntimePackages []RuntimePackage `yaml:"runtimePackages" json:"runtimePackages"`
-	Inputs          []Port           `yaml:"inputs"          json:"inputs"`
-	Outputs         []Port           `yaml:"outputs"         json:"outputs"`
-	Config          []ConfigParam    `yaml:"config"          json:"config"`
-	Integrations    map[string]any   `yaml:"integrations"    json:"integrations"`
-	License         *License         `yaml:"license"         json:"license"`
-	UI              *UI              `yaml:"ui"              json:"ui"`
-	Actions         []Action         `yaml:"actions"         json:"actions"`
-	Health          *Health          `yaml:"health"          json:"health"`
+	Role             string            `yaml:"role"            json:"role"`
+	Provisioning     Provisioning      `yaml:"provisioning"    json:"provisioning"`
+	Requires         []string          `yaml:"requires"        json:"requires"`
+	RuntimePackages  []RuntimePackage  `yaml:"runtimePackages" json:"runtimePackages"`
+	ExternalServices []ExternalService `yaml:"externalServices" json:"externalServices"`
+	Inputs           []Port            `yaml:"inputs"          json:"inputs"`
+	Outputs          []Port            `yaml:"outputs"         json:"outputs"`
+	Config           []ConfigParam     `yaml:"config"          json:"config"`
+	Integrations     map[string]any    `yaml:"integrations"    json:"integrations"`
+	License          *License          `yaml:"license"         json:"license"`
+	UI               *UI               `yaml:"ui"              json:"ui"`
+	Actions          []Action          `yaml:"actions"         json:"actions"`
+	Health           *Health           `yaml:"health"          json:"health"`
 }
 
-// RuntimePackage models a spec.runtimePackages[] entry: a
-// run-time artifact (model weights, a licensed library) the runtime
-// delivers beside the service image as an image volume or an
-// init-container copy.
+// RuntimePackage models a spec.runtimePackages[] entry: files (model
+// weights, a licensed library) the runtime delivers beside the node's
+// images, either as a read-only volume ("volume") or placed before the
+// node starts ("prestart").
 type RuntimePackage struct {
 	ID        string `yaml:"id"        json:"id"`
 	Kind      string `yaml:"kind"      json:"kind"`
@@ -133,11 +134,32 @@ type RuntimePackage struct {
 	Optional  bool   `yaml:"optional"  json:"optional"`
 }
 
+// ExternalService models a spec.externalServices[] entry: a service
+// outside the runtime the node calls at run time.
+type ExternalService struct {
+	Kind     string `yaml:"kind"     json:"kind"`
+	Name     string `yaml:"name"     json:"name"`
+	Provider string `yaml:"provider" json:"provider"`
+	Endpoint string `yaml:"endpoint" json:"endpoint"`
+	TermsURL string `yaml:"terms_url" json:"terms_url"`
+	Purpose  string `yaml:"purpose"  json:"purpose"`
+	DataSent string `yaml:"dataSent" json:"dataSent"`
+}
+
 // Provisioning carries spec.provisioning.
 type Provisioning struct {
-	Type      string   `yaml:"type"      json:"type"`
-	Image     string   `yaml:"image"     json:"image"`
-	Platforms []string `yaml:"platforms" json:"platforms"`
+	Type      string    `yaml:"type"      json:"type"`
+	Image     string    `yaml:"image"     json:"image"`
+	Sidecars  []Sidecar `yaml:"sidecars"  json:"sidecars"`
+	Platforms []string  `yaml:"platforms" json:"platforms"`
+}
+
+// Sidecar models a spec.provisioning.sidecars[] entry: a container of
+// the node beside the main one.
+type Sidecar struct {
+	ID      string `yaml:"id"      json:"id"`
+	Image   string `yaml:"image"   json:"image"`
+	Purpose string `yaml:"purpose" json:"purpose"`
 }
 
 // Port models a spec.inputs[] / spec.outputs[] entry.

@@ -5,92 +5,370 @@ SPDX-License-Identifier: Apache-2.0
 
 # airchain reference node images
 
-This directory contains the Dockerfiles for the four reference airchain
-node images (publisher `mxl-examples`). Each image wraps a GStreamer pipeline around the
-[`dmf-mxl/mxl`](https://github.com/dmf-mxl/mxl) C++ library and its
-`gst-mxl-rs` plugin, so a visitor can spin up the node with a single
-`docker run` against an MXL domain directory.
+This directory builds the four reference airchain node images (publisher
+`example`). Each image is a GStreamer pipeline whose MXL ends are the
+`nmossink` and `nmossrc` elements of [NvNmos](https://github.com/NVIDIA/nvnmos).
+Those elements wrap the `mxlsink` and `mxlsrc` elements of `gst-mxl-rs`
+from [`dmf-mxl/mxl`](https://github.com/dmf-mxl/mxl) and give each MXL flow
+an NMOS Sender or Receiver. A node serves its settings endpoint on port 8080
+and its NMOS APIs (IS-04 Node API, IS-05 Connection API) on port 3212. A
+platform pushes the settings with one `PUT`, then takes each flow live over
+IS-05.
 
-| Path                       | Image                                      | Role                                               |
-| -------------------------- | ------------------------------------------ | -------------------------------------------------- |
-| `test-pattern/Dockerfile`  | `ghcr.io/airchainlive/test-pattern:0.1.0`  | SMPTE bars + tone source (wraps `mxl-gst-testsrc`) |
-| `file-loop/Dockerfile`     | `ghcr.io/airchainlive/file-loop:0.1.0`     | Loop a single media file into one MXL flow         |
-| `file-playlist/Dockerfile` | `ghcr.io/airchainlive/file-playlist:0.1.0` | Sequential N-file playback (JSON playlist)         |
-| `file-record/Dockerfile`   | `ghcr.io/airchainlive/file-record:0.1.0`   | Record an MXL video/audio flow to mp4/mkv          |
+| Target          | Image                                      | Pipeline                                              | NMOS resources                     |
+| --------------- | ------------------------------------------ | ----------------------------------------------------- | ---------------------------------- |
+| `test-pattern`  | `ghcr.io/airchainlive/test-pattern:0.1.0`  | `videotestsrc` and `audiotestsrc` into two `nmossink` | Senders `video_out`, `audio_out`   |
+| `file-loop`     | `ghcr.io/airchainlive/file-loop:0.1.0`     | one file, played again and again, into `nmossink`     | Sender `video_out`                 |
+| `file-playlist` | `ghcr.io/airchainlive/file-playlist:0.1.0` | a JSON playlist of files into `nmossink`              | Sender `video_out`                 |
+| `file-record`   | `ghcr.io/airchainlive/file-record:0.1.0`   | two `nmossrc` into H.264, AAC and an MP4 or MKV file  | Receivers `video_in`, `audio_in`   |
 
-## Shared build pattern
+| Path                 | What it is                                                                 |
+| -------------------- | -------------------------------------------------------------------------- |
+| `Dockerfile`         | All four images, one target each, on shared stages.                        |
+| `settings-wrapper/`  | The entrypoint of every image: settings endpoint and process supervisor.   |
+| `file-player/`       | The player that `file-loop` and `file-playlist` run.                       |
+| `<image>/settings.json` | What the wrapper knows about that node, generated from its manifest.    |
+| `notices/notices.py` | Collects the licence texts during the build and writes the notices index.  |
+| `check-image.sh`     | Checks a built image: licence material, Debian copyright files, programs.  |
 
-All four Dockerfiles use the **same three-stage build** so that Docker's
-build cache can be reused across images:
+## What runs in an image
 
-1. **`base`** — Debian Trixie slim + the GStreamer runtime set
-   (`base`, `good`, `bad`, `ugly`, `libav`). `dumb-init` is added for
-   clean signal propagation. A non-root `mxl` user (uid 1000) is created
-   to match the `uid=1000` `tmpfs` option used by the upstream
-   `dmf-mxl/mxl` example compose file.
+```
+dumb-init
+└── settings-wrapper        settings endpoint, port 8080, from the start
+    ├── nvnmosd             NvNmos NMOS daemon, from the start
+    └── the pipeline        after the first successful PUT:
+                            gst-launch-1.0 (test-pattern, file-record)
+                            or file-player (file-loop, file-playlist)
+```
 
-2. **`builder`** — bootstraps `microsoft/vcpkg` (pinned via `VCPKG_REF`),
-   clones `dmf-mxl/mxl` (pinned via `MXL_REF`), then:
-   - builds and installs the C++ side with the `Linux-Clang-Release`
-     preset (`libmxl.so`, the `mxl-*` tool binaries) to `/usr`,
-   - builds `gst-mxl-rs` with `cargo build --release` to produce
-     `libgstmxl.so`.
-   `mxl-sys/build.rs` triggers its own internal libmxl build via the
-   `cmake` crate to satisfy link-time symbols — that copy is discarded.
+- `settings-wrapper` serves the settings endpoint (`GET` and `PUT`
+  `/settings`, node-manifest.md section 8.2). It starts `nvnmosd` first and
+  waits for its socket, `/tmp/nvnmosd.sock`. It starts the pipeline after
+  the first successful `PUT`, with a command line it builds from the
+  settings. When a later `PUT` changes a value, it stops the pipeline and
+  starts it again. On `SIGTERM` it stops the pipeline with `SIGINT`, which
+  ends its streams, closes its MXL writers and finishes its output file,
+  then stops `nvnmosd`. It exits with the pipeline's status, or with 2 when
+  `nvnmosd` stops on its own.
+- `nvnmosd` is the NMOS daemon of NvNmos. It runs nmos-cpp, and serves the
+  node's NMOS APIs on port 3212 while the pipeline is running. The NMOS
+  elements of the pipeline open a session with it over the Unix socket.
+- The pipeline's `nmossink` and `nmossrc` elements each add one Sender or
+  Receiver to the node. When the pipeline stops, the node's Senders and
+  Receivers go, and the NMOS APIs with them.
 
-3. **`runtime`** — copies only the artifacts that are needed: `libmxl*`
-   into `/usr/lib`, `libgstmxl.so` into `/usr/lib/gstreamer-1.0`, the
-   relevant tool binary or wrapper script, and the upstream `LICENSE.txt`
-   plus `LICENSES/` tree into `/usr/share/licenses/mxl/`. The runtime
-   stage sets:
+The image runs no D-Bus and no Avahi daemon. Without them nmos-cpp finds no
+NMOS registry by DNS-SD and does not advertise the node, and the node's
+NMOS APIs work all the same: a platform reads them at the address it gave
+the node (node-manifest.md section 6.1). nmos-cpp keeps trying, so the log
+carries `DNSServiceBrowse reported error: -65537` lines and warnings from
+the Avahi compatibility layer; they are expected.
 
-   ```
-   LD_LIBRARY_PATH=/usr/lib
-   GST_PLUGIN_PATH=/usr/lib/gstreamer-1.0
-   ```
+Two details of the pipelines keep an activation from failing. An
+activation puts the MXL writer in place of a placeholder, and the stream
+renegotiates: so a converter (`audioconvert`, `videoconvert`) stands right
+before each `nmossink`, and the file player states the colorimetry, the
+pixel aspect ratio and the interlace mode of its output.
 
-   and drops back to the `mxl` user.
+## Taking a node live
+
+1. The node starts. It serves its settings endpoint and applies no
+   settings. It serves no NMOS API yet, and reads and writes no flow.
+2. The platform pushes the complete set of settings. The pipeline starts,
+   and within a few seconds the NMOS APIs on port 3212 list the node's
+   Senders and Receivers. Every one is inactive.
+3. The platform matches each Sender and Receiver to a manifest port by its
+   group hint, `urn:x-nmos:tag:grouphint/v1.0`: `test-pattern:video_out` is
+   the port `video_out` of the node `test-pattern`. The element's NMOS name
+   (`urn:x-nvnmos:tag:name`) is the port id too.
+4. The platform stages `mxl_domain_id` and `mxl_flow_id` on each Sender
+   and Receiver over IS-05 and activates it. On a Sender `"auto"` lets the
+   node choose the flow id, which the platform then reads from `/active`.
+   The node writes or reads a flow only while its Sender or Receiver is
+   active, and stops when the platform activates it with
+   `master_enable: false`.
+
+A settings change restarts the pipeline. The node's NMOS ids stay the same,
+because they derive from the container's host name and the port ids, but
+every Sender and Receiver is inactive again until the platform activates
+it. [`../examples/quickstart/go-live.py`](../examples/quickstart/go-live.py)
+is a platform that does all of this, in a page of Python.
+
+## What the runtime gives each image
+
+The Domain, its identity and the flow ids are not settings
+(node-manifest.md section 3):
+
+- `MXL_DOMAIN`, in the environment: the path of the MXL Domain directory.
+- `domain_def.json` in the Domain, with the Domain's `id`. The NMOS
+  elements read it, and it is the `mxl_domain_id` of every Sender and
+  Receiver.
+- Every flow id, over IS-05. No environment variable and no file carries
+  one.
+
+## How each setting reaches the pipeline
+
+The mapping for each image is in `settings-wrapper/images.go`.
+
+| Image           | Setting                                       | Reaches the pipeline as                                                                       |
+| --------------- | --------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| `test-pattern`  | `width`, `height`, `frame_rate`               | the caps of `video_out`: `video/x-raw,format=v210,width=…,height=…,framerate=…`               |
+|                 | `pattern`                                     | `videotestsrc pattern=<number>`                                                               |
+| `file-loop`     | `input_file`                                  | `file-player --file`                                                                          |
+|                 | `output_width`, `output_height`, `output_fps` | the raster and rate the player's sink converts to, and the caps of `video_out`                |
+|                 | `loop_mode`                                   | `once`: `file-player --once`                                                                  |
+| `file-playlist` | `playlist_file`                               | `file-player --playlist`                                                                      |
+|                 | `output_width`, `output_height`, `output_fps` | as for `file-loop`                                                                            |
+|                 | `playlist_loop`                               | `false`: `file-player --once`                                                                 |
+| `file-record`   | `output_file`                                 | `filesink location`. The node refuses a file whose directory does not exist.                  |
+|                 | `container_format`                            | `mp4mux` or `matroskamux`                                                                     |
+|                 | `video_bitrate_kbps`, `video_preset`          | the `bitrate` and `speed-preset` of `x264enc`                                                 |
+|                 | `audio_bitrate_kbps`                          | the `bitrate` of `avenc_aac`, in bit/s                                                        |
+|                 | `width`, `height`, `frame_rate`               | the caps of `video_in`: the one video format its Receiver accepts                             |
+
+Some of what a node does is fixed, and has no setting:
+
+- `test-pattern` writes a 1 kHz sine at -18 dBFS on both audio channels,
+  48 kHz.
+- `file-loop` and `file-playlist` write one video flow and no audio flow,
+  BT.709, progressive, with square pixels. `file-player` runs two
+  pipelines in one process. `playbin` decodes the files, taking the next
+  one before the current one ends, and hands each frame to an
+  `intervideosink`. A live pipeline, `intervideosrc` into the `nmossink` of
+  `video_out`, writes a frame at every tick of the output rate from the
+  latest one. So the flow and the Sender run on from file to file.
+- `file-record` writes one continuous file, H.264 4:2:0 and AAC. Its audio
+  Receiver accepts 48 kHz, 2-channel float32.
+
+`file-player` reads a playlist as a JSON array of `{"file", "loops"}`
+entries. `loops` is how many times the file plays, 1 by default and -1 for
+without end.
+
+### The settings descriptions
+
+The wrapper reads `/etc/airchain/settings.json` in the image. The file is
+the node's `metadata.ref`, `metadata.name`, `spec.settingsEndpoint`,
+`spec.integrations.nmos.endpoint` and `spec.config` from its manifest in
+[`catalog/example/`](../catalog/example/), with each setting reduced to its
+`id`, `type`, `required`, `default`, `values` and `range`. The node name is
+the group name of every group hint. Each image's copy is
+`<image>/settings.json`. The four files are generated, not written by hand:
+
+```bash
+cd docker/settings-wrapper/gen
+go run .          # writes the four files from the manifests
+go run . -check   # writes nothing; fails when a file differs from its manifest
+go test ./...     # runs the same check
+```
+
+Run `go run .` after every change to `spec.config`, `spec.settingsEndpoint`
+or `spec.integrations.nmos.endpoint` in a catalog manifest. A setting that
+is added or renamed also needs its line in that image's mapping.
+
+The wrapper is a Go module with no dependency outside the standard
+library. The generator is a module of its own, because it reads YAML.
+
+```bash
+cd docker/settings-wrapper
+go vet ./... && go test ./...
+```
+
+## The build
+
+`Dockerfile` has these stages. The four targets share every stage but the
+last one or two, so the expensive stages build once.
+
+| Stage           | From                  | What it does                                                                                                      |
+| --------------- | --------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `base`          | `debian:trixie-slim`  | The GStreamer runtime (`base`, `good`, `bad`, `ugly`, `libav`), `dumb-init`, and the `mxl` user (uid 1000).        |
+| `builder`       | `base`                | vcpkg, libmxl and its tools with the `Linux-Clang-Release` preset, and `gst-mxl-rs` with cargo, with their licence material. |
+| `wrapper`       | `golang:1.25.5-trixie`| `settings-wrapper`, one static binary, and the Go distribution's licence.                                           |
+| `nvnmos-cpp`    | `ubuntu:24.04`        | `libnvnmos`, with nmos-cpp and its dependencies from Conan Center linked in, as NvNmos builds it, with their licence material. |
+| `nvnmos`        | `builder`             | `nvnmosd` and the GStreamer plugin `gst-nmos-rs`, with cargo, with their licence material.                          |
+| `notices`       | `builder`             | One licence tree from what the stages collected, with the notices index `THIRD-PARTY-NOTICES.txt`.                 |
+| `node`          | `base`                | What every image ships: libmxl, `mxl-info`, `libgstmxl.so`, `libnvnmos.so`, `nvnmosd`, `libgstnmos.so`, the wrapper, the licence tree. |
+| `player`        | `node`                | Python 3 with the GStreamer bindings, and `file-player`.                                                            |
+| `test-pattern`, `file-record` | `node`  | The node's `settings.json`.                                                                                         |
+| `file-loop`, `file-playlist`  | `player`| The node's `settings.json`.                                                                                         |
+
+Each stage that compiles does it in one `RUN` that also collects the
+licence material of what it links in (see [Licences in the images](#licences-in-the-images)),
+then deletes its sources, build trees, download caches and cargo target
+directory, so no layer keeps them. `libnvnmos` builds on Ubuntu 24.04, the platform NvNmos
+is tested on; it links its dependencies in and needs only the C and C++
+runtime libraries, so it runs on the Debian base.
 
 ### Pinned versions
 
-The pins live as `ARG`s in every Dockerfile and must be updated
-**in lockstep** across all four files:
+The pins are `ARG`s in `Dockerfile`:
 
 ```
-ARG MXL_REF=96dfde6b5aaf09c615a31e58bab480f2cff4c706   # dmf-mxl/mxl
-ARG VCPKG_REF=2025.06.13
-ARG RUST_VERSION=1.85.0
+ARG MXL_REF=8f3f1096e804bfb822eb959cdf2fc23199a7d15d     # dmf-mxl/mxl v1.1.0
+ARG VCPKG_REF=2026.07.29                                 # vcpkg release
+ARG RUST_VERSION=1.92.0
+ARG GO_VERSION=1.25.5
+ARG NVNMOS_REF=da6f5ec7ba6f92cfa1f6b0dd722fda532b761950  # NVIDIA/nvnmos, 0.3.0-alpha
 ```
 
-Use `--build-arg MXL_REF=<sha>` etc. to test newer upstream commits
-without editing the files.
+NvNmos pins the Conan graph in its own `src/conan.lock`. MXL's `vcpkg.json`
+names a vcpkg baseline and minimum versions newer than that baseline, so
+vcpkg is a full clone at a release that holds those versions. Use
+`--build-arg` to try other commits without editing the file. `BUILD_JOBS`
+(default 4) is the number of parallel compile jobs.
+
+## Licences in the images
+
+Every image carries, under `/usr/share/licenses/`, the licence texts of
+the code in its files that this repository did not write, and an index:
+
+| Path                       | What it holds |
+| -------------------------- | ------------- |
+| `THIRD-PARTY-NOTICES.txt`  | The index. For each component: its name, version and licence (an SPDX expression where the component declares one), the shipped files that contain it, where its source comes from, and the directory of its licence texts. Its last section covers each component under the LGPL or the GPL. |
+| `airchain/LICENSE`         | The Apache License 2.0 of this repository's code in the image, `settings-wrapper` and `file-player`: the text of `/usr/share/common-licenses/Apache-2.0`. |
+| `mxl/`, `nvnmos/`          | MXL's and NvNmos's `LICENSE`, and the `LICENSES/` directory their SPDX tags name. |
+| `vcpkg/<port>/`            | Each vcpkg port compiled into `libmxl.so` or `mxl-info`: the port's `copyright` file and the licence files at the top of its source. |
+| `conan/<package>/`         | Each package of NvNmos's Conan graph: the package's `licenses/` directory. |
+| `cargo/<crate>-<version>/` | Each crate compiled into `libgstmxl.so`, `libgstnmos.so` or `nvnmosd`: the licence files at the top of the crate. |
+| `rust/`                    | The Rust standard library, which rustc links into those three files: the toolchain's `licenses/` and `COPYRIGHT-library.html`. |
+| `go/`                      | The Go standard library and runtime in `settings-wrapper`: the Go distribution's `LICENSE` and `PATENTS`. |
+
+`notices/notices.py` collects them inside the `RUN` that builds each
+stage, from that build's own dependency data, before the `RUN` deletes
+it. No version in the index is written by hand.
+
+- vcpkg (stage `builder`): ninja's dependency log (`ninja -t query`,
+  `ninja -t deps`) gives the headers and libraries that `libmxl.so` and
+  `mxl-info` were compiled and linked with, and vcpkg's list of the files
+  each port installed maps them to ports. The versions come from vcpkg's
+  status file, the licences and source locations from each port's
+  `vcpkg.spdx.json`. The ports that vcpkg installs for the build alone
+  are named in the index, without texts.
+- Conan (stage `nvnmos-cpp`): `conan install --format=json` writes the
+  dependency graph, and the linker writes a map of `libnvnmos.so`
+  (`LDFLAGS=-Wl,-Map=<directory>`). The index lists every host package of
+  the graph, with the static libraries that the linker took object files
+  from, the source archive and its SHA-256 from the Conan Center recipe,
+  and the recipe revision that `src/conan.lock` pins.
+- Cargo (stages `builder` and `nvnmos`): `cargo tree --edges
+  normal,no-proc-macro` for the package that builds each file, on the
+  build's platform, and `cargo metadata` for each crate's directory,
+  licence and repository. Build scripts, proc-macros and their
+  dependencies run during the build and are not linked into the files,
+  so the index does not list them.
+- Go (stage `wrapper`): `go version -m` shows that the wrapper links no
+  module outside the standard library. The `RUN` fails when it links
+  one, so that no module's licence goes uncollected.
+
+The `notices` stage merges what the stages collected into one tree and
+writes the index. It fails when a group has no component, or when the
+index names a directory of texts that the tree does not hold.
+
+On linux/arm64, at the pinned commits, the `builder` stage collects 8
+vcpkg ports in `libmxl.so` and `mxl-info` (vcpkg installs 5 more for the
+build alone) and 60 crates in `libgstmxl.so`; NvNmos's crate graph gives
+138 crates in `nvnmosd` or `libgstnmos.so`, 169 crates in all; and
+NvNmos's Conan graph has 25 host packages (24 on linux/amd64). Nine of
+those packages name
+the LGPL or the GPL in their recipes: Avahi (LGPL-2.1-only), GLib,
+libdaemon and libmount (LGPL-2.1-or-later), libselinux, elfutils,
+xz_utils, D-Bus (AFL-2.1 OR GPL-2.0-or-later) and gdbm
+(GPL-3.0-or-later). The link map of `libnvnmos.so` shows object files
+from Avahi and D-Bus and from none of the other seven, on both
+architectures, and the index states it for each one.
+
+Each Debian package in an image keeps its copyright file,
+`/usr/share/doc/<package>/copyright`: the dpkg configuration of the slim
+base leaves out the rest of `/usr/share/doc` and keeps those files. The
+index points to them, and `dpkg-query -W` lists the packages with their
+versions.
 
 ## Building locally
 
 From the airchain repo root:
 
 ```bash
-docker build -f docker/test-pattern/Dockerfile  -t airchain-test-pattern:dev  docker/test-pattern
-docker build -f docker/file-loop/Dockerfile     -t airchain-file-loop:dev     docker/file-loop
-docker build -f docker/file-playlist/Dockerfile -t airchain-file-playlist:dev docker/file-playlist
-docker build -f docker/file-record/Dockerfile   -t airchain-file-record:dev   docker/file-record
+docker build --target test-pattern  -t airchain-test-pattern:dev  docker
+docker build --target file-loop     -t airchain-file-loop:dev     docker
+docker build --target file-playlist -t airchain-file-playlist:dev docker
+docker build --target file-record   -t airchain-file-record:dev   docker
 ```
 
-Each build context is the per-image subdirectory because the Dockerfiles
-clone the MXL source themselves (they do **not** depend on any files in
-the airchain repo apart from their own `entrypoint.sh` / `playlist.py`).
+The build context is the `docker/` directory. The Dockerfile fetches MXL,
+vcpkg and NvNmos itself and depends on no other file in the airchain repo.
 
-To validate just the builder stage (faster, useful for syntax checks):
+On an 8-core arm64 machine with 8 GB for Docker and 4 compile jobs, from
+an empty cache, the stages take:
+
+| Stage        | Time    |
+| ------------ | ------- |
+| `builder`    | 4.5 min: vcpkg's 13 packages, libmxl and its tools, `gst-mxl-rs` |
+| `nvnmos-cpp` | 16 min: Conan builds nmos-cpp, Boost, cpprestsdk, OpenSSL, Avahi, D-Bus and GLib from source |
+| `nvnmos`     | 4.5 min: `nvnmosd` and `gst-nmos-rs`, with `protoc` built from source |
+| each target, once the shared stages exist | seconds |
+
+Docker's disk use peaked at about 20 GB during the `nvnmos-cpp` stage
+(images and build cache together), and the build cache holds about 8 GB
+once the four images are built.
+
+### Checking an image
+
+`check-image.sh` checks one image, with docker alone:
 
 ```bash
-docker build --target builder -f docker/test-pattern/Dockerfile docker/test-pattern
+docker/check-image.sh airchain-test-pattern:dev test-pattern
 ```
+
+It checks the licence tree: every group, every directory of texts that
+the index names, airchain's Apache-2.0 text, the Conan packages nmos-cpp,
+Boost, cpprestsdk, OpenSSL, Avahi, D-Bus and GLib, and the LGPL and GPL
+section. It checks that every Debian package has its copyright file. And
+it checks that the programs start: `gst-inspect-1.0` finds `nmossink`,
+`nmossrc`, `mxlsink` and `mxlsrc`, `nvnmosd --version` and
+`mxl-info --version` run, `file-player --help` runs in `file-loop` and
+`file-playlist`, and the wrapper answers `GET /settings`. It prints one
+line for each check and exits 1 when one fails.
+
+## Continuous integration
+
+[`../.github/workflows/images.yml`](../.github/workflows/images.yml)
+builds the four images on GitHub-hosted runners, natively on linux/amd64
+(`ubuntu-24.04`) and linux/arm64 (`ubuntu-24.04-arm`). Each architecture
+is one job, which builds the four targets in sequence with one
+`docker-container` buildx builder, so the shared stages build once. The
+job then runs `check-image.sh` on each image, prints the index's LGPL
+and GPL section to its log, and runs
+[`../examples/quickstart/check-quickstart.sh`](../examples/quickstart/check-quickstart.sh),
+which fails unless the flows go live and the recording grows and plays.
+
+- It runs for pull requests and pushes to `main` that change `docker/`,
+  `examples/quickstart/` or the workflow, and by hand
+  (`workflow_dispatch`). A newer run for the same pull request or branch
+  cancels the one in progress.
+- It reads the repository and nothing else: `permissions: contents:
+  read`, no secrets, no registry login, no push. The images stay on the
+  runner.
+- It uses `actions/checkout` and `actions/cache`, pinned to commit SHAs,
+  and the Docker, buildx and Compose CLIs of the runner image.
+- The build cache of each architecture is a local buildx cache, kept in
+  the GitHub Actions cache under a key of the architecture and the hash
+  of `Dockerfile` and `notices/`. The `file-loop` build exports it, since
+  that build holds every stage that the other targets share and the
+  player stage. A run whose key has a cache rebuilds none of the C++ and
+  Rust stages.
+  A run with a changed `Dockerfile` starts from the latest cache of its
+  architecture.
+- Before the build it deletes the runner's preinstalled toolchains
+  (Android, .NET, Haskell, Swift, Java and the tool cache), which the
+  build does not use, and it prints `df -h` before and after the build.
+- From an empty cache, the build step took 15 minutes on linux/amd64 and
+  29 minutes on linux/arm64, and the cache of each architecture is
+  about 1.3 GB. Each job has a timeout of 120 minutes.
 
 ## Multi-arch (linux/amd64 + linux/arm64)
 
-The Debian Trixie base, the upstream `vcpkg` baseline, and the Rust
-toolchain all support both architectures. Build a multi-arch manifest
-with `buildx`:
+The Debian and Ubuntu bases, vcpkg, Conan Center and the Rust toolchain
+all support both architectures. Build a multi-arch manifest with `buildx`:
 
 ```bash
 docker buildx create --name airchain-builder --use   # one-time
@@ -99,15 +377,15 @@ docker buildx inspect --bootstrap
 for node in test-pattern file-loop file-playlist file-record; do
   docker buildx build \
     --platform linux/amd64,linux/arm64 \
-    -f docker/${node}/Dockerfile \
+    --target ${node} \
     -t ghcr.io/airchainlive/${node}:0.1.0 \
     --push \
-    docker/${node}
+    docker
 done
 ```
 
 `buildx --push` writes the multi-arch manifest directly to the registry;
-omit `--push` to keep the build local (single-arch only — `docker load`
+omit `--push` to keep the build local (single-arch only: `docker load`
 does not support multi-arch manifests).
 
 ## Publishing to ghcr.io
@@ -123,54 +401,74 @@ without auth.
 
 ## Running
 
-Every image expects an MXL domain mounted at a known path. The upstream
-`docker-compose.yaml` uses a tmpfs volume; the simplest equivalent is:
+[`../examples/quickstart`](../examples/quickstart/) runs `test-pattern`
+into `file-record` with one `docker compose up`. By hand, with the images
+built as above:
 
 ```bash
 docker volume create --driver local \
   --opt type=tmpfs --opt device=none \
   --opt o=nosuid,strictatime,uid=1000,gid=1000,mode=0755 \
-  mxl-domain
+  airchain-mxl-domain
+
+docker run --rm -d --name airchain-tp --hostname tp \
+  -v airchain-mxl-domain:/mxl-domain -e MXL_DOMAIN=/mxl-domain \
+  -p 127.0.0.1:8080:8080 -p 127.0.0.1:3212:3212 \
+  airchain-test-pattern:dev
+
+# The Domain's identity, as a runtime writes it. A tmpfs volume keeps its
+# files only while a container has it mounted, so write it while the node runs.
+docker exec airchain-tp sh -c 'printf "{\"id\": \"%s\", \"label\": \"%s\", \"description\": \"%s\"}\n" \
+  "$(cat /proc/sys/kernel/random/uuid)" "local" "A local MXL Domain" > /mxl-domain/domain_def.json'
+
+curl -X PUT -H 'Content-Type: application/json' \
+  -d '{"width": 1920, "height": 1080, "frame_rate": 29.97, "pattern": 0}' \
+  http://127.0.0.1:8080/settings
+
+# The Senders, and the port each one writes.
+curl -s http://127.0.0.1:3212/x-nmos/node/v1.3/senders/ \
+  | jq '.[] | {id, port: .tags["urn:x-nmos:tag:grouphint/v1.0"][0]}'
+
+# Take one live: the node chooses the flow id, and /active shows it.
+curl -X PATCH -H 'Content-Type: application/json' \
+  -d '{"master_enable": true, "activation": {"mode": "activate_immediate"},
+       "transport_params": [{"mxl_domain_id": "auto", "mxl_flow_id": "auto"}]}' \
+  http://127.0.0.1:3212/x-nmos/connection/v1.2/single/senders/<sender id>/staged
+curl -s http://127.0.0.1:3212/x-nmos/connection/v1.2/single/senders/<sender id>/active
 ```
 
-Then a representative end-to-end run:
+`mxl-info` in the image lists the flows of a Domain:
+`docker exec airchain-tp mxl-info -d /mxl-domain -l`.
 
-```bash
-# Producer
-docker run --rm -d --name tp \
-  -v mxl-domain:/mxl-domain \
-  -v "$PWD/flow-configs":/flow-configs:ro \
-  ghcr.io/airchainlive/test-pattern:0.1.0 \
-  -d /mxl-domain -v /flow-configs/flow-video-v210.json
+## Limits
 
-# Recorder (stops after 10 s)
-docker run --rm \
-  -v mxl-domain:/mxl-domain \
-  -v "$PWD/out":/out \
-  -e MXL_DOMAIN=/mxl-domain \
-  -e VIDEO_FLOW_ID=5fbec3b1-1b0f-417d-9059-8b94a47197ed \
-  -e OUTPUT_FILE=/out/record.mp4 \
-  -e DURATION_SEC=10 \
-  ghcr.io/airchainlive/file-record:0.1.0
+- MXL's build compiles libmxl and its tools for x86-64-v3 on linux/amd64
+  and for Armv8.5-A on linux/arm64. The images need a processor of at
+  least that level.
+- Deactivating the two Senders of `test-pattern` ended its pipeline once in
+  the trial runs, with a flow error from `audiotestsrc` while `nmossink`
+  put its placeholder back. Six further runs did not repeat it. The wrapper
+  exits with the pipeline's status, so a runtime that restarts a failed
+  container brings the node back, inactive.
+- The notices index covers the code that vcpkg, Conan, Cargo and Go link
+  into the image's files, and points to the copyright files of the Debian
+  packages. The support code that the C and C++ compilers link into the
+  files they build (`libgcc.a` and the `crt` objects, under
+  GPL-3.0-or-later WITH GCC-exception-3.1) is not in it.
 
-docker stop tp
-```
+## Image size
 
-## Layer-cache hygiene
+Unpacked, on arm64:
 
-The builder stage is byte-for-byte identical across the four
-Dockerfiles. As long as the `ARG` values (`MXL_REF`, `VCPKG_REF`,
-`RUST_VERSION`, `DEBIAN_BASE`) stay in sync, BuildKit will reuse the
-expensive `vcpkg bootstrap` / `cmake build` / `cargo build` layers
-between images. If a build seems slow, double-check those args.
+| Image                          | Size    |
+| ------------------------------ | ------- |
+| `test-pattern`, `file-record`  | 1.15 GB |
+| `file-loop`, `file-playlist`   | 1.21 GB (Python 3 and its GStreamer bindings) |
 
-## Image-size budget
-
-Target is **< 1 GB** per runtime image. The bulk comes from
-`gstreamer1.0-plugins-bad/ugly/libav` (~250 MB combined) and `libmxl`
-(~30 MB). If size becomes a problem:
-
-- drop `gstreamer1.0-plugins-ugly` from the nodes that don't need
-  H.264 decode/encode (test-pattern doesn't),
-- consider an `alpine` runtime stage (requires a separate musl build
-  pass for libmxl, which is non-trivial — leave for later).
+The GStreamer runtime of the `base` stage is most of it; libmxl,
+`gst-mxl-rs`, NvNmos and the wrapper add about 50 MB. At run time,
+`test-pattern` at 1080p59.94 takes about 110 MiB and a third of a core;
+`file-record` takes about 90 MiB and most of a core for x264 at
+1080p59.94. `nvnmosd` takes about 30 MB of it. If size becomes a problem,
+drop `gstreamer1.0-plugins-ugly` and `gstreamer1.0-libav` from the images
+that neither decode files nor encode H.264 (`test-pattern`).

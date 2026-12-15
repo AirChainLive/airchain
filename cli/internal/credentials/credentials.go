@@ -11,9 +11,7 @@
 //
 // Path resolution (in order):
 //  1. $XDG_CONFIG_HOME/airchain/credentials.toml when XDG_CONFIG_HOME is set
-//  2. ~/.config/airchain/credentials.toml on Linux / when ~/.config exists
-//  3. ~/.airchain/credentials.toml as a fallback (matches the spec's
-//     §A.1 worked example)
+//  2. ~/.config/airchain/credentials.toml otherwise, on every OS
 //
 // File mode is enforced to 0600 on every write — we explicitly Chmod
 // after the initial create so a permissive umask doesn't widen the
@@ -26,7 +24,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"runtime"
 	"sort"
 	"strings"
 
@@ -114,16 +111,7 @@ func DefaultPath() (string, error) {
 	if xdg := os.Getenv("XDG_CONFIG_HOME"); xdg != "" {
 		return filepath.Join(xdg, "airchain", "credentials.toml"), nil
 	}
-	// On Linux the convention is ~/.config; on macOS without XDG set,
-	// fall back to ~/.airchain per spec §A.1's worked example.
-	xdgDir := filepath.Join(home, ".config")
-	if runtime.GOOS == "linux" {
-		return filepath.Join(xdgDir, "airchain", "credentials.toml"), nil
-	}
-	if _, err := os.Stat(xdgDir); err == nil {
-		return filepath.Join(xdgDir, "airchain", "credentials.toml"), nil
-	}
-	return filepath.Join(home, ".airchain", "credentials.toml"), nil
+	return filepath.Join(home, ".config", "airchain", "credentials.toml"), nil
 }
 
 // Load reads credentials from path. If the file does not exist,

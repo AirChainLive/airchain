@@ -6,8 +6,6 @@
 package main
 
 import (
-	"errors"
-	"fmt"
 	"os"
 
 	"github.com/AirChainLive/airchain/cli/internal/cli"
@@ -18,16 +16,10 @@ import (
 var version = "dev"
 
 func main() {
-	if err := cli.Execute(version); err != nil {
-		// Cobra already printed the error in most cases; keep the
-		// exit code routing here so callers can distinguish
-		// "validation failed" (1) from "not implemented" (2) from
-		// other failures.
-		var ee *cli.ExitError
-		if errors.As(err, &ee) {
-			os.Exit(ee.Code)
-		}
-		fmt.Fprintln(os.Stderr, "error:", err)
-		os.Exit(1)
+	// cli.Report prints the error and routes the exit code, so callers
+	// can distinguish "validation failed" (1) from "not implemented"
+	// (2) from other failures.
+	if code := cli.Report(cli.Execute(version), os.Stderr); code != 0 {
+		os.Exit(code)
 	}
 }

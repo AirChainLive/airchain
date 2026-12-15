@@ -1,4 +1,4 @@
-# Intentionally invalid — spec.role must be one of source/transform/sink/analyzer/control/utility.
+# Intentionally invalid — spec.role must be one of source/generator/transform/sink.
 apiVersion: airchain.io/v1
 kind: Node
 metadata:

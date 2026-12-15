@@ -1,0 +1,18 @@
+# Values a YAML 1.1 parser would turn into booleans, numbers, dates or
+# merges. Under the YAML 1.2 core schema they are strings, except the
+# real core booleans at the end.
+apiVersion: airchain.io/v1
+kind: Node
+metadata:
+  publisher: example
+  name: yaml11-traps
+  version: 0.1.0
+  country: NO
+  released: 2026-10-04
+  at: 2026-10-04T12:30:00Z
+spec:
+  switches: [on, off, yes, no, y, n, On, OFF, Yes, NO]
+  mode: 0755
+  ratio: 1:1
+  <<: {merged: false}
+  core-bools: [true, True, TRUE, false, False, FALSE]

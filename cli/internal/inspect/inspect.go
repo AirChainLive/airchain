@@ -1,5 +1,6 @@
 // Package inspect renders a human-readable summary of an airchain
-// node manifest.
+// document. It renders node manifests and airchain files: a sub-chain
+// document is refused with an error that names its kind.
 package inspect
 
 import (
@@ -14,17 +15,43 @@ import (
 	"github.com/AirChainLive/airchain/cli/internal/manifest"
 )
 
-// File loads a manifest from path and writes a formatted summary to w.
+// The two kinds inspect renders: a node manifest and an airchain file.
+const (
+	kindNode     = "Node"
+	kindAirchain = "Airchain"
+)
+
+// File loads the document at path and writes a formatted summary to w:
+// of a node manifest, or of an airchain file. A document of another
+// kind (a sub-chain) is an error and nothing is written. A document
+// that declares no kind is read as a node manifest.
 func File(path string, w io.Writer) error {
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		return fmt.Errorf("read manifest: %w", err)
 	}
-	var m manifest.Manifest
-	if err := yaml.Unmarshal(raw, &m); err != nil {
+	var top struct {
+		Kind string `yaml:"kind"`
+	}
+	if err := yaml.Unmarshal(raw, &top); err != nil {
 		return fmt.Errorf("parse manifest: %w", err)
 	}
-	Write(w, &m, path)
+	switch top.Kind {
+	case kindAirchain:
+		var a airchainFile
+		if err := yaml.Unmarshal(raw, &a); err != nil {
+			return fmt.Errorf("parse airchain file: %w", err)
+		}
+		writeAirchain(w, &a, path)
+	case kindNode, "":
+		var m manifest.Manifest
+		if err := yaml.Unmarshal(raw, &m); err != nil {
+			return fmt.Errorf("parse manifest: %w", err)
+		}
+		Write(w, &m, path)
+	default:
+		return fmt.Errorf("inspect renders node manifests (kind: %s) and airchain files (kind: %s), and %s is kind %s; run `airchain validate` to check a document of that kind", kindNode, kindAirchain, path, top.Kind)
+	}
 	return nil
 }
 
@@ -58,8 +85,10 @@ func Write(w io.Writer, m *manifest.Manifest, source string) {
 		}
 		fmt.Fprintf(w, "  provision:  %s — %s\n", m.Spec.Provisioning.Type, img)
 	}
+	writeSidecars(w, m.Spec.Provisioning.Sidecars)
 	writeRequires(w, m.Spec.Requires)
 	writeRuntimePackages(w, m.Spec.RuntimePackages)
+	writeExternalServices(w, m.Spec.ExternalServices)
 	if src := m.Metadata.SourceLicense(); src != "" {
 		fmt.Fprintf(w, "  license:    %s (source)\n", src)
 	}
@@ -178,6 +207,56 @@ func writeRuntimePackages(w io.Writer, pkgs []manifest.RuntimePackage) {
 			line += " (optional)"
 		}
 		fmt.Fprintln(w, line)
+	}
+}
+
+// writeSidecars renders spec.provisioning.sidecars[], one container
+// per line: id, image and purpose. Skips silently when absent.
+func writeSidecars(w io.Writer, sidecars []manifest.Sidecar) {
+	if len(sidecars) == 0 {
+		return
+	}
+	fmt.Fprintln(w, "  sidecars:")
+	for _, c := range sidecars {
+		line := fmt.Sprintf("    - %s %s", orDash(c.ID), orDash(c.Image))
+		if c.Purpose != "" {
+			line += " — " + c.Purpose
+		}
+		fmt.Fprintln(w, line)
+	}
+}
+
+// writeExternalServices renders spec.externalServices[], one service
+// per entry: kind, name and provider when given, the endpoint, and what
+// is sent. A registry and the CLI surface every external service so an
+// operator sees before deploying what leaves the node. Skips silently
+// when absent.
+func writeExternalServices(w io.Writer, svcs []manifest.ExternalService) {
+	if len(svcs) == 0 {
+		return
+	}
+	fmt.Fprintln(w, "  externalServices:")
+	for _, s := range svcs {
+		line := fmt.Sprintf("    - %s", orDash(s.Kind))
+		if s.Name != "" {
+			line += " " + s.Name
+		}
+		if s.Provider != "" {
+			line += " (" + s.Provider + ")"
+		}
+		fmt.Fprintln(w, line)
+		if s.Endpoint != "" {
+			fmt.Fprintf(w, "      endpoint: %s\n", strings.Join(strings.Fields(s.Endpoint), " "))
+		}
+		if s.Purpose != "" {
+			fmt.Fprintf(w, "      purpose:  %s\n", strings.Join(strings.Fields(s.Purpose), " "))
+		}
+		if s.DataSent != "" {
+			fmt.Fprintf(w, "      sends:    %s\n", strings.Join(strings.Fields(s.DataSent), " "))
+		}
+		if s.TermsURL != "" {
+			fmt.Fprintf(w, "      terms:    %s\n", s.TermsURL)
+		}
 	}
 }
 

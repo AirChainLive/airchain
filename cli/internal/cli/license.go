@@ -38,8 +38,7 @@ Storage layout:
   Path resolution mirrors credentials:
     1. $AIRCHAIN_LICENSES (explicit override)
     2. $XDG_CONFIG_HOME/airchain/licenses.toml when set
-    3. ~/.config/airchain/licenses.toml on Linux / when ~/.config exists
-    4. ~/.airchain/licenses.toml as a fallback`,
+    3. ~/.config/airchain/licenses.toml otherwise`,
 	}
 
 	c.AddCommand(newLicenseAcceptCmd())

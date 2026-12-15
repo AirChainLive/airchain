@@ -99,7 +99,7 @@ func TestLogin_DeviceFlow_NotImplemented(t *testing.T) {
 }
 
 func TestValidate_HappyPath(t *testing.T) {
-	abs, err := filepath.Abs("../../../catalog/mxl-examples/test-pattern.manifest.airchain.yaml")
+	abs, err := filepath.Abs("../../../catalog/example/test-pattern.manifest.airchain.yaml")
 	if err != nil {
 		t.Fatalf("abs: %v", err)
 	}
@@ -131,7 +131,7 @@ func TestValidate_FailureExits1(t *testing.T) {
 }
 
 func TestInspect_FilePath(t *testing.T) {
-	abs, err := filepath.Abs("../../../catalog/mxl-examples/file-record.manifest.airchain.yaml")
+	abs, err := filepath.Abs("../../../catalog/example/file-record.manifest.airchain.yaml")
 	if err != nil {
 		t.Fatalf("abs: %v", err)
 	}
@@ -149,11 +149,11 @@ func TestInspect_RefAgainstCatalogDir(t *testing.T) {
 	if err != nil {
 		t.Fatalf("abs: %v", err)
 	}
-	stdout, _, err := runRoot(t, "inspect", "mxl-examples/test-pattern", "--catalog-dir", cat)
+	stdout, _, err := runRoot(t, "inspect", "example/test-pattern", "--catalog-dir", cat)
 	if err != nil {
 		t.Fatalf("inspect ref failed: %v", err)
 	}
-	if !strings.Contains(stdout, "mxl-examples/test-pattern") {
+	if !strings.Contains(stdout, "example/test-pattern") {
 		t.Errorf("expected ref in inspect output, got: %s", stdout)
 	}
 }
@@ -162,5 +162,26 @@ func TestNewExit_FormatsMessage(t *testing.T) {
 	e := NewExit(7, "boom %s", "alpha")
 	if e.Code != 7 || e.Error() != "boom alpha" {
 		t.Fatalf("unexpected ExitError: code=%d msg=%q", e.Code, e.Error())
+	}
+}
+
+// TestValidate_ChainFileByKind asserts each kind is checked against its
+// own schema.
+func TestValidate_ChainFileByKind(t *testing.T) {
+	for _, name := range []string{"studio-b.airchain", "source-conditioning.subchain.airchain.yaml"} {
+		abs, err := filepath.Abs("../../../docs/spec/examples/" + name)
+		if err != nil {
+			t.Fatalf("abs: %v", err)
+		}
+		stdout, stderr, err := runRoot(t, "validate", abs)
+		if err != nil {
+			t.Fatalf("validate %s failed: %v\n%s", name, err, stderr)
+		}
+		if !strings.Contains(stdout, "✓ valid") {
+			t.Errorf("%s: expected ✓ valid line, got: %s", name, stdout)
+		}
+		if stderr != "" {
+			t.Errorf("%s: no gate runs without --quality, got: %s", name, stderr)
+		}
 	}
 }

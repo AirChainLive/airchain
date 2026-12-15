@@ -1,0 +1,27 @@
+# Conformance registry: acme/open-leak. Deliberately invalid (rule 14):
+# an inner node of a published sub-chain carries openInputs. A sub-chain
+# takes sources only through its boundary inputs, which a chain
+# file may list as open on an instance. subchain.schema.json rejects it;
+# see index.yaml registryInvalid.
+apiVersion: airchain.io/v1
+kind: Subchain
+metadata:
+  name: open-leak
+  version: 1.0.0
+  manifestVersion: "0.1"
+  publisher: acme
+  ref: acme/open-leak
+spec:
+  inputs:
+    - id: video_in
+      required: true
+      media: { type: video/v210 }
+  outputs:
+    - id: conformed
+      media: { type: video/v210 }
+  nodes:
+    - id: conform
+      ref: acme/frame-conform@^1.0.0
+      openInputs: [video_in]
+  connections:
+    - { from: conform.video_out, to: $outputs.conformed }

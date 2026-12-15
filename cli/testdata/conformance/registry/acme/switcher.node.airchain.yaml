@@ -1,0 +1,53 @@
+# Conformance registry: acme/switcher, a free transform node with an
+# optional input family of up to eight members, two live settings and
+# one restart-only.
+apiVersion: airchain.io/v1
+kind: Node
+metadata:
+  name: switcher
+  version: 1.0.0
+  manifestVersion: "0.1"
+  publisher: acme
+  ref: acme/switcher
+  license: { kind: free }
+spec:
+  role: transform
+  provisioning:
+    type: container
+    image: registry.example.com/acme/switcher:1.0.0
+  inputs:
+    - id: video_in
+      media: { type: video/v210 }
+      cardinality:
+        min: 0
+        max: 8
+        indexPattern: "video_in_{index}"
+  outputs:
+    - id: video_out
+      media: { type: video/v210 }
+  settingsEndpoint:
+    port: 8080
+  config:
+    - id: programme_input
+      type: integer
+      default: 0
+      range: [0, 7]
+    - id: preview_input
+      type: integer
+      default: 0
+      range: [0, 7]
+    - id: layout_preset
+      type: string
+      default: single
+      requiresRestart: true
+  integrations:
+    mxl:
+      supported: true
+      role: [reader, writer]
+      flowTypes: [video]
+    nmos:
+      endpoint:
+        port: 8080
+  license:
+    entitlement:
+      model: none

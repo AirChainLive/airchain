@@ -28,8 +28,10 @@ processing node: what it consumes, what it produces, how an operator
 configures it, how the runtime observes its health, and how it presents in
 a registry.
 
-A node is an MXL media function: a container that reads or writes MXL flows
-and nothing more. The manifest is a contract. Once published, every airchain
+A node is one MXL media function: it reads or writes MXL flows and nothing
+more. It ships as one or more containers, and the manifest lists every one
+(`spec.provisioning.image` and `spec.provisioning.sidecars[]`); a runtime
+runs no container the manifest does not list. The manifest is a contract. Once published, every airchain
 that references the node trusts the manifest's declared inputs, outputs, and
 configuration. Editors render the node from it. The runtime schedules the
 node from it. The registry indexes the node from it.
@@ -44,7 +46,8 @@ metadata:
   name: hello-passthrough
   version: 1.0.0
   manifestVersion: "0.1"
-  publisher: example
+  publisher: acme
+  ref: acme/hello-passthrough
   license: Apache-2.0
 
 spec:
@@ -87,15 +90,16 @@ metadata:
   name: hello-meter
   version: 1.0.0
   manifestVersion: "0.1"
-  publisher: example
+  publisher: acme
+  ref: acme/hello-meter
   license:
     kind: free
     summary: "Apache-2.0. Anyone may pull and run."
     terms_url: https://www.apache.org/licenses/LICENSE-2.0
-  description: Trivial analyzer that counts the audio samples it reads from one MXL flow.
+  description: Trivial meter that counts the audio samples it reads from one MXL flow.
 
 spec:
-  role: analyzer
+  role: sink
 
   provisioning:
     type: container
@@ -112,6 +116,10 @@ spec:
           channels: [2]
 
   outputs: []
+
+  settingsEndpoint:
+    port: 8080
+    path: /settings
 
   config:
     - id: log_level
@@ -151,19 +159,27 @@ real-world deployment, or by the registry's quality gates.
   `"0.1"` (quoted: an unquoted `0.1` is a YAML number). A runtime rejects
   any other value.
 - **`metadata.publisher`** — required; the registry namespace (org slug).
+- **`metadata.ref`** — required; `<publisher>/<name>`, the reference an
+  airchain file names the node by.
 - **`metadata.license`** — the licensing posture the registry shows
   (§3.7). Not the run-time entitlement; that lives at `spec.license`.
-- **`spec.role`** — required: `source` | `transform` | `sink` |
-  `analyzer` | `control` | `utility`.
+- **`spec.role`** — required: `source` | `generator` | `transform` |
+  `sink`. What each role must declare is in node-manifest section 1.1:
+  a `sink`, for example, MUST declare at least one input port and no
+  output port, as `hello-meter` does. It reports through `spec.health`,
+  with `samples_seen`.
 - **`spec.provisioning`** — required; `type: container` is the only type,
-  and `image` is the wire reference the runtime pulls.
+  and `image` is the wire reference the runtime pulls, with a tag or
+  digest.
 - **`spec.inputs[]` / `outputs[]`** — typed ports.
-- **`spec.config[]`** — operator-facing parameters.
+- **`spec.config[]`** — the node's settings.
+- **`spec.settingsEndpoint`** — where a platform pushes the settings over
+  HTTP. Required as soon as the node has one setting (§3.3).
 - **`spec.health.{probes,metrics,events}`** — observability contract.
-- **`spec.integrations.mxl`** — required for every role except `utility`:
-  how the node uses MXL and receives its Domain.
+- **`spec.integrations.mxl`** — required on every node: how the node
+  uses MXL and receives its Domain.
 - **`spec.ui.displayName`** — the human-readable label; the registry's
-  `displayName_trivial` gate rejects a manifest without one (§6.4).
+  `displayName_trivial` gate rejects a manifest without one (§6.1).
 
 Every object in the manifest is closed: an unknown key is rejected unless
 it is a vendor extension of the form `x-<vendor>-<key>`.
@@ -176,7 +192,7 @@ Sections 3 through 7 below build up from here.
 
 > Examples in this guide are excerpts from production-shaped manifests
 > under a fictional vendor namespace, `acme/`. For complete files, use the
-> open reference set (`catalog/mxl-examples/`) and `docs/spec/examples/`.
+> open reference set (`catalog/example/`) and `docs/spec/examples/`.
 
 ### 3.1 `spec.inputs` — what the node consumes
 
@@ -230,25 +246,30 @@ inputs:
   wires the port. Result: the node starts, then crashes on first frame.
 - **Source nodes declaring graph inputs for their network ingest.**
   Network arrival (an SRT connection, an ST 2110 multicast group) is a
-  *transport* contract, not a *graph* edge. A signal arriving from outside
-  the graph is not a node at all: it is a `spec.sources[]` binding in the
-  airchain file, and the runtime provisions the bridge
-  ([airchain-spec.md](../spec/airchain-spec.md), principle 9). A source
-  node, such as `mxl-examples/test-pattern`, synthesizes or reads media and
-  declares `inputs: []`. Do not model a new node on an ingress node a
-  publisher has deprecated (`metadata.deprecated`).
+  *transport* contract, not a *graph* edge. An ingest node, such as an
+  SRT or ST 2110 receiver, is a `role: source` node: it receives the
+  signal with the protocol SDK inside it and writes MXL flows, and its
+  network settings are `spec.config` parameters, not input ports
+  ([airchain-spec.md](../spec/airchain-spec.md), principle 9). A port it
+  listens on is a `spec.listeners[]` entry (§3.11), not a setting.
+  Declare an input on a source only for a return feed, such as what a
+  remote guest sees and hears.
 
 ### 3.2 `spec.outputs` — what the node produces
 
 Same shape as `inputs`. Examples:
 
-#### Pure sink (`acme/egress-gateway`)
+#### Pure sink (`example/file-record`)
 
 ```yaml
 outputs: []
 ```
 
-A sink has no graph outputs. The bytes leave through the network.
+A sink has no graph outputs: a recorder writes its file and nothing
+else. Every egress is a sink node too: an ST 2110, AES67, SRT, RIST, NDI
+or OMT sender reads an MXL flow and sends it out of the graph, with the
+protocol SDK inside the node ([airchain-spec.md](../spec/airchain-spec.md),
+principle 9).
 
 #### Single output (`acme/r128-meter`)
 
@@ -360,14 +381,84 @@ config:
     unit: LUFS
 ```
 
+#### The settings endpoint
+
+A platform pushes the settings to the node over HTTP, so a change of
+value does not restart the container. A node that has settings declares
+where it takes them:
+
+```yaml
+settingsEndpoint:
+  port: 8080
+  path: /settings
+```
+
+`port` is required. `path` begins with `/` and defaults to `/settings`.
+`container` names the sidecar that serves the endpoint; leave it out
+when the main container does. The schema requires the block whenever
+`spec.config` has at least one entry.
+
+What the binary does at that port and path
+([node-manifest.md §8.2](../spec/node-manifest.md#82-specconfig-and-specsettingsendpoint)):
+
+- **`GET`** answers `200` with a JSON object that holds the value in
+  force of every setting, keyed by setting id.
+- **`PUT`** carries the complete set of settings as a JSON object keyed
+  by setting id. Answer `200` with the values in force. If you refuse
+  any value, answer `422` with `{ "errors": { "<id>": "<reason>" } }`
+  and apply none of the request.
+- **At start**, apply no settings, serve the endpoint, and read or write
+  no flow until the first successful `PUT`. The platform sends the
+  complete set at start (the chain file's values, and your defaults for
+  the rest) and again whenever a value changes.
+- **A setting without `requiresRestart` applies at once.** Mark a
+  setting `requiresRestart: true` when it cannot: a change then takes
+  effect at the node's next start, and the platform restarts the node
+  and sends the set again.
+- **A `secret-ref` setting arrives as a file path.** A chain file
+  gives the setting the name of a secret, and the platform holds the
+  value. The body carries the path of a file the platform mounts that
+  holds the secret, never the secret itself. Read the secret from that
+  file.
+- **Other writers show in `GET`.** A value changed through the node's
+  own GUI, or through an IS-12 property bound to a setting, shows in
+  `GET`.
+- **No operator identity.** The node does not authenticate operators
+  and is not told who they are. The platform decides who reaches the
+  endpoint and keeps the record.
+
+For the two settings above, the platform sends `PUT /settings` with:
+
+```json
+{ "standard": "ebu_r128", "target_lufs": -23.0 }
+```
+
+The node answers `200` with the same object. Had `target_lufs` been
+`-50`, it would answer `422` and change nothing:
+
+```json
+{ "errors": { "target_lufs": "must be between -36 and -10" } }
+```
+
 #### Common mistakes
 
+- **Settings with no endpoint.** A manifest with a `spec.config` entry
+  and no `spec.settingsEndpoint` fails validation.
+- **Reading settings from the environment or a file at start.**
+  Settings arrive in the first `PUT` and nowhere else. Until then the
+  node reads and writes no flow.
+- **Applying half a `PUT`.** A refused value refuses the whole request.
+- **A listening port as a setting.** A setting MUST NOT carry a port the
+  node listens on. Declare the port in `spec.listeners[]` (§3.11).
+- **A file path that points anywhere.** A setting that holds a file path
+  names a location under a `spec.storage[]` mount path (§3.12).
 - **Declaring MXL plumbing as config.** A manifest never carries an MXL
   Domain path or a flow id, including in `spec.config`. Parameters such
   as `mxl_domain_path`, `mxl_audio_in_flow_id` or `*_flow_label` MUST NOT
   be declared: the runtime hands the node its Domain (through the
-  variable named in `integrations.mxl.domain.env`) and the ids of flows
-  it reads, and the node derives the ids of flows it writes.
+  variable named in `integrations.mxl.domain.env`) and stages its flow
+  ids over IS-05 (§4). The node chooses a write id itself only when the
+  runtime stages `"auto"` on that Sender.
 - **Omitting `range` on a numeric parameter.** The schema does not
   require it, but a number with no range is unbounded. Editors render
   unbounded numerics as a free-form text field; operators type
@@ -384,8 +475,9 @@ config:
 ### 3.4 `spec.integrations` — MXL, NMOS and standards
 
 `spec.integrations` is closed. The named blocks are `mxl`, `nmos`,
-`standards` and `vendorRest`; any other integration note (GStreamer, DPDK,
-a vendor SDK) is a vendor block such as `x-acme-gstreamer`.
+`standards` and `vendorRest`. A library the node uses internally
+(GStreamer, DPDK, a vendor SDK) is implementation detail and does not
+appear in the manifest at all (node-manifest section 10).
 
 #### Example: MXL + NMOS + standards (from `acme/r128-meter`)
 
@@ -398,11 +490,10 @@ integrations:
     domain:
       env: MXL_DOMAIN
   nmos:
-    supported: true
+    endpoint: { port: 8080 }
     is04: { version: ">=1.3" }
     is05: { version: ">=1.2" }
     is12: { supported: false }
-    bcp00703: true
   standards:
     - ITU-R BS.1770-4
     - EBU R 128
@@ -410,42 +501,52 @@ integrations:
     - ARIB TR-B32
   vendorRest:
     endpoints:
-      - path: /x-acme/config
-        methods: [GET, POST]
-        description: Full config/state read and push.
+      - path: /x-acme/state
+        methods: [GET]
+        description: Full meter state.
       - path: /x-acme/health
         methods: [GET]
         description: Liveness + LUFS / true-peak metrics.
 ```
 
-- `mxl` is required for every role except `utility`, with `supported`
-  true or absent. `role` is an array (`[reader]`, `[writer]` or
+- `mxl` is required on every node, with `supported` true or absent.
+  `role` is an array (`[reader]`, `[writer]` or
   `[reader, writer]`); `flowTypes` lists the flow types the node touches;
   `domain.env` names the environment variable through which the runtime
   hands the node its Domain path.
-- `nmos` declares the interfaces the node speaks. BCP-007-03 needs IS-04
-  1.3 and IS-05 1.2 or later; `bcp00703: true` declares the MXL transport
-  parameters.
+- `nmos` is required on every node too. It is how the node goes live:
+  a platform stages the Domain and a flow id on each of its Senders and
+  Receivers over IS-05 and activates it. `endpoint.port` is the port the
+  node serves its NMOS Node API and Connection API on; it can be the
+  port of the settings endpoint, or a port of its own. Every node implements BCP-007-03, which
+  needs IS-04 v1.3 and IS-05 v1.2 or higher. `is07`, `is08` and `is11`
+  are present only when the node supports them, and `bcp008` declares
+  the status monitors (§4).
 - `standards` is a list of the standards the node implements at its
   edges. Search uses it.
-- `vendorRest` is an open object (OpenAPI-shaped) describing a vendor REST
-  surface.
+- `vendorRest` is an open object (OpenAPI-shaped) describing the node's
+  own REST API. It is part of the operator surface (§3.10). Settings do
+  not go here: the platform pushes them to `spec.settingsEndpoint`
+  (§3.3).
 
 For the full set of fields, see the [Field
 Reference](../spec/reference.md#specintegrations).
 
 #### Common mistakes
 
-- **Claiming `nmos.supported: true` without registering anything.**
-  An NMOS-supported node at minimum needs IS-04 receiver/sender
-  registrations. If the binary does not call the NMOS Node API, set
-  `supported: false`.
+- **Declaring `nmos` and serving nothing there.** A platform has one
+  way to take a node live. The node serves the Node API and the
+  Connection API at `nmos.endpoint.port`, with a Sender for each output
+  port and a Receiver for each input port, and reads or writes a flow
+  only while that Receiver or Sender is active.
 - **Claiming MXL flow types the node does not touch.** A node that
   only reads MXL audio declares `role: [reader]` and
   `flowTypes: [audio]`. Listing `[video, audio, ancillary]` is
   misleading and the registry has no way to detect it.
-- **Adding an unnamed integration block.** `integrations.gstreamer` is
-  rejected; name it `x-<vendor>-gstreamer`.
+- **Adding an integration block for a library.** `integrations.gstreamer`
+  is rejected, and a vendor key is not the place for it either: the
+  libraries inside the container are not part of the contract. Say what
+  the node does, not how.
 
 ### 3.5 `spec.health` — observability contract
 
@@ -509,7 +610,7 @@ below for the full metrics story.
   restart" and `gauge` for "current value, can go up or down".
 - **Probes pointing at unimplemented endpoints.** A liveness probe
   against `/health/live` when the node only exposes `/x-acme/health`
-  will keep the pod in a CrashLoop. Match the manifest to reality.
+  will keep the runtime restarting the node. Match the manifest to reality.
 
 ### 3.6 `spec.license` — run-time entitlement
 
@@ -539,7 +640,7 @@ license:
     onMissingLicense: STOP
     byol:
       secretRef:
-        path: vault://secrets/acme/transcription/license
+        format: jwt
         envVar: AIRCHAIN_LICENSE
   issuer:
     name: Acme Media
@@ -549,15 +650,22 @@ license:
     url: https://acme.example/licensing
 ```
 
+The manifest says that a licence secret is needed and what format it has.
+Where the secret is kept is not the manifest's business. The chain
+file's `spec.secrets[]` names the secret, the node instance's `license`
+pin (or a sub-chain instance's `licenses[]`) refers to it, and the
+platform that runs the chain keeps the value.
+
 #### Common mistakes
 
 - **Putting the SPDX identifier under `spec.license`.** The SPDX
   identifier describes the source licence and belongs in
   `metadata.license`.
-- **Inlining the secret value.** Never. `secretRef.path` is a URI
-  the runtime resolves; the file never holds the secret material.
-- **`model: byol` without `byol.secretRef`**, or **`model: dsl` without
-  `dsl.controlPlane` and `dsl.app`.** The schema rejects both.
+- **Putting a secret location, or the secret itself, in the manifest.**
+  Never. There is no path field: the chain file names the secret, and
+  the platform keeps it.
+- **`model: dsl` without `dsl.controlPlane` and `dsl.app`.** The schema
+  rejects it.
 
 ### 3.7 `metadata.license` — licensing posture
 
@@ -567,11 +675,11 @@ Distinct from `spec.license` (run-time entitlement, §3.6). A bare SPDX
 string (`metadata.license: Apache-2.0`) is also accepted, but it states
 only the source licence, not a posture.
 
-Why the field exists: airchain.live's registry, OCI proxy, and CLI need a
+Why the field exists: a registry, its OCI proxy, and the CLI need a
 deterministic answer for *every* node when a customer or CI tries to `pull`
 it. SPDX strings are taxonomy ("this is Apache-2.0"); the `kind` enum is a
 *posture* ("anyone may run this", or "talk to me first"). Without the
-posture, the website cannot decide whether to mint a license token, the
+posture, the website cannot decide whether to mint a licence token, the
 OCI proxy cannot decide whether to gate a pull, and the CLI cannot decide
 whether to prompt for `airchain license accept`.
 
@@ -580,23 +688,23 @@ Set `metadata.license.kind` to:
 - **`free`** if you want anyone to be able to pull and run your node without
   restrictions. The registry surfaces a "free" badge; the OCI proxy
   (`/v2/<publisher>/<node>/...`) allows anonymous pulls; the CLI's `pull`
-  flow does not require an explicit license acceptance.
-- **`commercial`** if you require a license token, paid agreement, or any
+  flow does not require an explicit licence acceptance.
+- **`commercial`** if you require a licence token, paid agreement, or any
   per-instance entitlement to run your node. The registry surfaces a
   "commercial" badge with the `terms_url` and `contact` you declare; the
-  OCI proxy rejects pulls without a valid in-scope license token (`401
+  OCI proxy rejects pulls without a valid in-scope licence token (`401
   UNAUTHORIZED`); the CLI requires `airchain license accept` before `pull`
   succeeds.
 - **`unspecified`** if you have not decided. This is **locked**: treated
   exactly like `commercial` by registries, runtimes and CLIs. Declare
   `free` or `commercial` explicitly; the registry's publish-time quality
-  gates (§6.4) reject manifests that omit `metadata.license` entirely. A
+  gates (§6.1) reject manifests that omit `metadata.license` entirely. A
   manifest with no `metadata.license` is read as `unspecified`.
 
 The `terms_url` and `contact` fields surface in the registry UI. For
 `commercial` nodes the `contact` field is required (an empty contact on
 a commercial node fails the `commercial_license_no_contact` quality gate
-at publish time — see §6.4).
+at publish time — see §6.1).
 
 #### Example (free)
 
@@ -639,8 +747,8 @@ URL all work.
 ### 3.8 `metadata.image` — canonical image reference
 
 `metadata.image.ref` is the canonical airchain reference
-`<publisher>/<node>:<version>` that a registry's OCI proxy resolves
-through `airchain.live`. `metadata.image.digest` is the OCI digest a
+`<publisher>/<node>:<version>` that a registry's OCI proxy resolves.
+`metadata.image.digest` is the OCI digest a
 registry records at publish time.
 
 ```yaml
@@ -655,7 +763,7 @@ can carry different values, and vendors conventionally make them differ:
 
 | Field | Example value |
 |---|---|
-| `spec.provisioning.image` | `registry.acme.example/media/transcription:latest` |
+| `spec.provisioning.image` | `registry.acme.example/media/transcription:1.0.0-b42` |
 | `metadata.image.ref` | `acme/transcription:1.0.0` |
 
 The `metadata.image.ref` segments are `metadata.publisher`,
@@ -667,7 +775,7 @@ The `metadata.image.ref` segments are `metadata.publisher`,
 
 #### Pin a concrete semver — never `:latest`
 
-The publish-time quality gates (§6.4) reject any `metadata.image.ref`
+The publish-time quality gates (§6.1) reject any `metadata.image.ref`
 whose tag is not a strict semver shape. Mutable tags (`:latest`, `:main`,
 `:edge`, `:dev`) make a published version's content non-reproducible — a
 customer pulling `acme/transcription@1.0.0` today and the same manifest
@@ -693,7 +801,7 @@ manifest alone.
 
 ### 3.9 `metadata.deprecated` — retiring your own node
 
-A publisher declares that a node should no longer be used in new graphs
+A publisher declares that new graphs should not use a node
 with `metadata.deprecated`:
 
 ```yaml
@@ -701,25 +809,180 @@ metadata:
   deprecated:
     since: "2026-08-17"
     reason: >
-      SRT ingest is not a media function. Bind the feed as an external
-      source in the airchain file instead.
-    replacement: "spec.sources[] entry with kind: external-source, protocol: srt"
+      Replaced by a general SRT receiver that also supports caller mode.
+    replacement: "acme/srt-receive@^1.0.0 with mode: listener"
 ```
 
 `since`, `reason` and `replacement` are all required. The registry keeps
 serving the manifest and running instances keep running, but an airchain
 file that references the ref is refused in new or edited graphs
-(airchain-spec rule 14). Set `spec.ui.badge: deprecated` alongside, and
-publish the deprecation as a new manifest version. See
+(airchain-spec rule 12). Set `spec.ui.badge: deprecated` alongside, and
+publish the deprecation as a new manifest version. When the replacement is
+another node, name it with a version specifier
+(`acme/srt-gateway@^2.0.0`). See
 [node-manifest.md §2](../spec/node-manifest.md#2-deprecation-metadatadeprecated).
+
+Deprecating is not yanking. A yank is a registry action on one version
+you published by mistake: it leaves range resolution, but an exact pin
+still fetches it, so chains deployed against it keep working
+([registry-api.md §5.3](../spec/registry-api.md#53-yank-a-version)).
+You may go on to delete a version you have yanked. An exact pin to a
+deleted version answers `410 VERSION_DELETED`, and its version number is
+never published again.
+
+### 3.10 `spec.operatorSurface` — the operator surface
+
+A node is controlled at three layers, and the manifest declares each one
+(node-manifest section 8.0):
+
+| Layer | What you declare |
+|---|---|
+| Settings | `spec.config[]`: each setting's type, range, default and whether a change needs a restart. `spec.ui.config.layout` groups them. A chain file carries the values, and a platform pushes them to `spec.settingsEndpoint` (§3.3) and renders them its own way. |
+| Going live and activation | `spec.integrations.nmos`: the node serves the NMOS Node API and Connection API at `endpoint.port`, and a platform stages the Domain and a flow id on each of its Senders and Receivers over IS-05 and activates it (§4). |
+| Operator surface | What an operator uses while the node runs: settings that apply live, `spec.actions[]`, IS-12 objects (§4), a REST API (`integrations.vendorRest`), a GUI (`spec.operatorSurface.gui`) and the node's own preview (`spec.preview`). |
+
+The operator surface is the node's own application for control: an API,
+a GUI or both. Declare as many of its interfaces as the node has. How a
+platform presents them, who may operate the node, and any automation
+that operates it are the platform's business, not the manifest's.
+
+If a container of the node serves a web GUI, declare it:
+
+```yaml
+spec:
+  provisioning:
+    type: container
+    image: registry.acme.example/media/switcher:2.1.0
+    sidecars:
+      - id: panel
+        image: registry.acme.example/media/switcher-panel:2.1.0
+        purpose: Serves the operator GUI.
+  operatorSurface:
+    gui:
+      port: 8080
+      path: /panel/
+      container: panel
+      description: Switcher panel with the programme and preview buses.
+```
+
+`port` is required. `path` begins with `/` and defaults to `/`.
+`container` names the sidecar that serves the GUI; leave it out when the
+main container does.
+
+#### Common mistakes
+
+- **Absolute URLs in the GUI.** A platform serves the GUI under a path
+  prefix behind a reverse proxy, so the GUI MUST use relative URLs for
+  its own pages, assets and API calls.
+- **Access control in the node.** The node does not authenticate
+  operators and is not told who they are. The platform decides who
+  reaches the GUI and keeps the record; the node serves the GUI to
+  whatever the platform forwards.
+- **A GUI that disagrees with the settings.** Everything the GUI can
+  change that is also a `spec.config` setting MUST stay consistent with
+  that setting, and the changed value shows in `GET` on the settings
+  endpoint (§3.3).
+- **Looking for an API field.** The API side has no field of its own: it
+  is `spec.actions[]`, the settings that apply live,
+  `integrations.nmos.is12` and `integrations.vendorRest`.
+
+### 3.11 `spec.listeners` — the ports the node listens on
+
+List every port a container of the node listens on for media or
+signalling from outside the platform. An SRT receiver in listener mode
+is the usual case:
+
+```yaml
+listeners:
+  - id: srt
+    protocol: udp
+    port: 9000
+    description: SRT listener for the incoming contribution feed.
+```
+
+`id`, `protocol` (`tcp` or `udp`), `port` and `description` are
+required. `port` is the port inside the container. `endPort` declares a
+contiguous range that runs from `port` to `endPort`. `container` names
+the sidecar that listens; leave it out when the main container does.
+
+The platform maps an outside address and port to each listener and shows
+them to the operator. Neither is ever in a chain file
+([node-manifest.md §7.7](../spec/node-manifest.md#77-speclisteners)).
+
+#### Common mistakes
+
+- **A listening port as a setting.** A `listen_port` setting is not
+  allowed. The port inside the container is fixed by the manifest, and
+  where the outside world reaches it is the platform's.
+- **Listing what the platform calls.** The settings endpoint, the GUI,
+  health probes and NMOS are not listeners. Each has its own field, and
+  the platform itself calls them.
+- **Listing a destination.** A port the node sends to, such as an SRT
+  caller's destination, is not a listener.
+
+### 3.12 `spec.storage` — the directories the platform provides
+
+A node that reads or writes files declares the storage it needs. The
+platform provides a directory at each `mountPath`:
+
+```yaml
+storage:
+  - id: recordings
+    mountPath: /recordings
+    access: write
+    description: The files the recorder writes.
+config:
+  - id: output_file
+    type: string
+    default: /recordings/output.mp4
+```
+
+`id`, `mountPath`, `access` and `description` are required. `mountPath`
+is an absolute path in the container. `access` is `read`, `write` or
+`read-write`. `container` names the sidecar the directory is provided
+to; leave it out for the main container.
+
+What is stored there and where it really lives are the platform's and
+the site's. A setting that holds a file path names a location under a
+declared `mountPath`, as `output_file` does above. The recorder and the
+two file players in the open reference set (`catalog/example/`)
+declare their storage this way
+([node-manifest.md §7.8](../spec/node-manifest.md#78-specstorage)).
+
+#### Common mistakes
+
+- **Storage for files you ship.** Files the publisher fixes, such as
+  model weights or a licensed library, are `spec.runtimePackages[]`
+  entries, not storage.
+- **Naming where the files really live.** The manifest names a path in
+  the container and nothing else. The site decides what is behind it.
 
 ---
 
 ## 4. NMOS Integration
 
-NMOS is the AMWA-defined IP discovery and control suite. Three of its
-specs are the most relevant for a Node Manifest, plus the MXL best
-practice:
+NMOS is the AMWA-defined IP discovery and control suite, and it is how
+every node goes live. A node serves the IS-04 Node API and the IS-05
+Connection API at the port `integrations.nmos.endpoint` declares, and
+implements BCP-007-03 for every flow it reads or writes
+([node-manifest.md §6](../spec/node-manifest.md#6-nmos-going-live-and-activation)).
+A platform takes any node live the same way:
+
+1. The node starts and serves its settings endpoint. It reads and
+   writes no flow.
+2. The platform pushes the settings (§3.3). Once they are in force the
+   node serves its NMOS APIs, with every Sender and Receiver inactive.
+   A node with no settings serves them from its start.
+3. The platform reads the node's Senders and Receivers and matches each
+   to a manifest port by the role in its group hint.
+4. The platform stages `mxl_domain_id` and `mxl_flow_id` on each one
+   and activates it over IS-05.
+5. The node reads or writes a flow only while that Receiver or Sender
+   is active. Deactivating it takes the flow off air.
+
+Between its first settings and its first activation the node reads and
+writes nothing. Three NMOS specs are the most relevant for a Node
+Manifest, plus the MXL best practice:
 
 - **IS-04** — Discovery and Registration. Nodes register themselves
   (and their senders / receivers) with a registry; clients discover
@@ -730,7 +993,26 @@ practice:
   named control blocks.
 - **BCP-007-03** — NMOS with MXL: the `urn:x-nmos:transport:mxl`
   transport and the `mxl_domain_id` / `mxl_flow_id` transport
-  parameters.
+  parameters. Every node implements it: a Source, a Flow and a Sender
+  for each flow it writes, a Receiver with BCP-004-01 Receiver
+  Capabilities for each flow it reads.
+
+A node that supports more declares it in `integrations.nmos` too:
+`is07` (Event and Tally), `is08` (Audio Channel Mapping) and `is11`
+(Stream Compatibility Management), each with a `version` and each
+present only when the node supports it, and `bcp008` with `receiver`
+and `sender` for the BCP-008-01 receiver and BCP-008-02 sender status
+monitors:
+
+```yaml
+integrations:
+  nmos:
+    endpoint: { port: 8080 }
+    is04: { version: ">=1.3" }
+    is05: { version: ">=1.2" }
+    is08: { version: ">=1.0" }
+    bcp008: { receiver: true, sender: true }
+```
 
 ### IS-04: sender / receiver labels
 
@@ -754,26 +1036,51 @@ Per-sender / per-receiver identities come from the runtime. A manifest
 never authors flow ids or Domain paths
 ([node-manifest.md §3](../spec/node-manifest.md#3-a-node-is-an-mxl-node)).
 
+### IS-04: the port group hint
+
+Every IS-04 Sender and Receiver the node exposes for an MXL flow MUST
+carry the group hint of AMWA BCP-002-01, the tag
+`urn:x-nmos:tag:grouphint/v1.0`. Its first value is
+`<group name>:<role in group>`. The role is the `id` of the manifest
+port the flow belongs to, or the member id for a port family, and the
+group name is yours to choose. Neither part may contain a colon. A
+platform matches each Sender and Receiver to its port by that role
+([node-manifest.md §6](../spec/node-manifest.md#6-nmos-going-live-and-activation)).
+
+```json
+{
+  "tags": {
+    "urn:x-nmos:tag:grouphint/v1.0": ["hello-meter:audio_in"]
+  }
+}
+```
+
 ### IS-05: transport parameters
 
 Between nodes, IS-05 carries the BCP-007-03 MXL transport parameters
-(`mxl_domain_id`, `mxl_flow_id`), which the runtime supplies; a node
-declares `bcp00703: true` and authors nothing. Wire transports such as
-ST 2110 or SRT live at the graph boundary as airchain-file bindings
-(`spec.sources[]`, `spec.sinks[]`), and their multicast groups, ports and
-payload types belong to the runtime, not to a node manifest.
+(`mxl_domain_id`, `mxl_flow_id`), which the runtime stages on each
+Sender and Receiver; a node authors nothing. A wire transport such as
+ST 2110 or SRT is the business of the ingest or egress node that
+carries it: its multicast groups, destination ports and payload types
+are that node's configuration, set in the airchain file, and no other
+node declares them. A port the node listens on is the exception: it is
+declared in `spec.listeners[]` (§3.11) and is never a setting.
 
 ### IS-12: controlBlocks
 
 IS-12 exposes a tree of control blocks with named, typed, live-settable
-properties. Declare them under `integrations.nmos.is12.controlBlocks[]`,
-binding each property to a `spec.config` entry. The entries are IS-12
-control-model fragments; their shape is IS-12's.
+properties. They are objects of the node's own control API. Declare them
+under `integrations.nmos.is12.controlBlocks[]`, one entry per object.
+Each entry needs a `role`: the object's dotted role path below the root
+block, by which the object is addressed. Keep it stable across versions
+of the node. `classId` is optional. Under
+`properties[]`, `name` is required and `bindsConfig` ties the property
+to a `spec.config` entry. Every other key is yours or IS-12's.
 
 ```yaml
 integrations:
   nmos:
-    supported: true
+    endpoint: { port: 8080 }
     is04: { version: ">=1.3" }
     is05: { version: ">=1.2" }
     is12:
@@ -853,8 +1160,6 @@ metrics:
 |---|---|
 | `prometheus` | Default. Scraped from the standard `/metrics` endpoint; `locator` is the Prometheus metric name. |
 | `json-field` | Read from a JSON field returned by an HTTP endpoint. |
-| `websocket` | Admitted by the schema; no locator shape is defined yet. |
-| `grpc` | Admitted by the schema; no locator shape is defined yet. |
 
 `locator` syntax for `json-field`:
 
@@ -867,7 +1172,7 @@ Examples:
 ```
 "GET /x-acme/health integrated_lufs"
 "GET /x-acme/health stats.audio.peak_db"
-"GET /x-acme/config metrics.video_frames_received"
+"GET /x-acme/state metrics.video_frames_received"
 ```
 
 A JSON-Pointer-style alternative is also accepted:
@@ -901,35 +1206,40 @@ The `id` MUST match the Prometheus name verbatim when `source` is absent
 
 ---
 
-## 6. Run-time entitlement models
+## 6. Licensing and publishing
 
-The three entitlement models are covered in §3.6 above. Quick summary:
+The three run-time entitlement models are covered in §3.6 above. Quick summary:
 
 | `entitlement.model` | When to use | Manifest pattern |
 |---|---|---|
 | `none` | Open-source nodes (Apache, BSD, MIT, GPL, MPL), or any node that needs nothing at run time. | `model: none`, or omit `spec.license`. The runtime does nothing special. |
-| `byol` | Bring-your-own-licence. Vendor ships the image, customer buys the licence direct. | `model: byol`, `byol.secretRef.path` pointing at a `vault://` (or other provider) URI. |
-| `dsl` | The node takes a lease from the publisher's IAMT DSL control plane. | `model: dsl`, `dsl.controlPlane` and `dsl.app`. |
+| `byol` | Bring-your-own-licence. Vendor ships the image, customer buys the licence direct. | `model: byol`, optionally `byol.secretRef.format`. The chain file names the secret, and the platform keeps it. |
+| `dsl` | The node takes a lease, in IAMT DSL terms, from a licence server ([licensing-profile.md §8.3](../spec/licensing-profile.md)). | `model: dsl`, `dsl.controlPlane` (your default licence server) and `dsl.app`. A facility policy may point the node at another server. |
 
-`onMissingLicense` (`STOP`, the default, or `DEGRADE`) says what the node
-does when the entitlement is missing. The registry displays these fields
-and gates acquisition of the image; it never issues leases.
+A DSL node starts, then waits for its lease. `onMissingLicense` says what
+it does while it holds none: `STOP` (the default) processes no media until
+it is licensed, `DEGRADE` runs a reduced mode. The registry displays these
+fields and gates acquisition of the image; it never issues leases.
 
 Keep `metadata.license` (posture) and `spec.license` (run-time
 entitlement) **independent**. A GPL-3.0 node can need no entitlement; a
 proprietary `LicenseRef-Vendor-EULA` node can need a BYOL secret or a DSL
-lease. What a node needs from the *runtime* (a GPU, ST 2110, PTP, the NDI
-runtime) is `spec.requires[]`, not licensing.
+lease. What a node needs from the *runtime* (a GPU, ST 2110, PTP) is
+`spec.requires[]`, not licensing. A protocol SDK the node bundles, such as
+NDI, is part of the node and is not a requirement.
+
+If the node calls any service outside the runtime (a hosted AI model, its
+own licence or activation server, telemetry, storage), list each one in
+`spec.externalServices[]` with its endpoint, purpose and what data it
+sends (node-manifest section 7.6). An undeclared call is not allowed.
 
 Authoritative spec:
 [node-manifest.md §9](../spec/node-manifest.md#9-licensing).
 
----
+### 6.1 Publish-time quality gates
 
-## 6.4 Publish-time quality gates
-
-The reference registry at `airchain.live` layers a small set of
-**quality gates** on top of schema validation. A manifest that
+A registry layers a small set of **quality gates** on top of schema
+validation. A manifest that
 validates clean against the JSON Schema MAY still fail one or more
 gates; the schema describes structural validity, the gates describe
 publication-readiness.
@@ -937,10 +1247,10 @@ publication-readiness.
 The CLI's `airchain validate --quality <file>` runs the same checks
 locally; `airchain publish --dry-run` prints the gate results then
 short-circuits before the network round-trip. The full table is in
-[`registry-api.md` §10](../spec/registry-api.md#10-publish-time-quality-gates-airchainlive);
+[`registry-api.md` §10](../spec/registry-api.md#10-publish-time-quality-gates);
 the headline rules:
 
-### Errors (block publish)
+#### Errors (block publish)
 
 | Code | Why it matters |
 |---|---|
@@ -949,9 +1259,9 @@ the headline rules:
 | `license_not_set` | `metadata.license` is missing or its `kind` is not one of `free`/`commercial`/`unspecified`. Downstream consumers need a deterministic licensing posture. |
 | `commercial_license_no_contact` | `metadata.license.kind == commercial` but `metadata.license.contact` is empty. Commercial nodes need a route for licensing inquiries. |
 | `image_ref_mutable_tag` | `metadata.image.ref` carries a non-semver tag (`:latest`, `:main`, etc.). Mutable tags break per-version immutability — pin a concrete `:1.0.0`. |
-| `health_no_endpoints` | `spec.health` is present but declares no `probes` or `metrics`. An empty health block is worse than no block. |
+| `health_no_endpoints` | `spec.health` is present but declares no `probes`, `metrics` or `events`. An empty health block is worse than no block. |
 
-### Warnings (publish accepted; advisory)
+#### Warnings (publish accepted; advisory)
 
 | Code | Why it matters |
 |---|---|
@@ -960,7 +1270,7 @@ the headline rules:
 | `no_tags` | `metadata.tags` missing. Recommended so the node surfaces in registry search. |
 | `no_long_description` | `spec.ui.longDescription` missing. Recommended for richer detail pages. |
 | `no_health_block` | `spec.health` absent entirely. Recommended so the orchestrator has a liveness/readiness contract. |
-| `license_legacy_form` | `metadata.license` is a bare SPDX string (`"Apache-2.0"`). Use the object form so the posture is explicit. |
+| `license_string_form` | `metadata.license` is a bare SPDX string (`"Apache-2.0"`). Use the object form so the posture is explicit. |
 
 `airchain publish` exits non-zero on any error; passes warnings through
 unless `--strict` is set. `airchain publish --no-quality` skips the
@@ -969,55 +1279,47 @@ publish).
 
 ---
 
-## 6.5 Publisher tiers + verification
+### 6.2 Publisher tiers + verification
 
-Every publisher on `airchain.live` has a `tier` field, orthogonal to the
-node-level `metadata.license` and `spec.license`. The tier controls
-*which registry features* the publisher gets; license fields control
-how individual nodes are gated.
+A publisher carries a `verified` flag and a `tier`, both on the registry,
+not in the manifest. They are orthogonal to the node-level
+`metadata.license` and `spec.license`.
 
-| Tier | Who | What you get today |
-|---|---|---|
-| `community` | Default for any publisher anyone creates after the public flip | Standard rate limits (§9 of the registry API spec); can publish `free` and `unspecified` nodes; no badge. |
-| `verified` | Vetted publishers | All of community, plus a "Verified" badge on the public list + detail pages, slightly relaxed publish rate limits, and the publish-time quality gates surface the publisher as trusted. Required to publish `commercial` nodes long-term (today the gate is advisory). |
-| `enterprise` | Paying / contractual relationship | All of verified, plus the eventual private-org / per-tenant isolation a later tenant model lands. Today this is just a label. |
+| Tier | Meaning |
+|---|---|
+| `community` | Default for any publisher. No badge. |
+| `verified` | Shows the "Verified" badge. Set when the registry operator approves verification. |
+| `enterprise` | A badge for a contractual relationship with the registry operator. |
 
-The `tier` is **separate from the publisher's `visibility`** field
-(`public` / `private`). Visibility controls who can SEE the publisher's
-nodes anonymously; tier controls what FEATURES the publisher has.
+A tier is a badge and nothing else. Tier, sponsorship and payment never
+change what you may publish, rate limits, quality gates, search ranking
+or placement.
 
-### Requesting verified status
+**Publishing a `commercial` node requires a verified publisher.** That is
+a verification rule, not a tier rule: a registry refuses a commercial
+publish from a publisher that is not verified. The verification criteria
+are published, objective and the same for every publisher
+([`registry-api.md` §11.7](../spec/registry-api.md#117-verification-criteria)).
 
-1. Sign in to airchain.live with the GitHub account that owns the publisher.
-2. Visit your publisher manage page (`/profile/publishers/<publisher>`).
-3. The "Verification" tab shows a self-serve form with three required fields
-   — a justification (free-text), supporting links (URLs to existing work),
-   and a contact email.
-4. Submit. The request lands in the site-admin queue at
-   `/admin/verification-requests` (only site admins see this page).
-5. A reviewer either approves (your tier flips to `verified` immediately
-   and you get an email-equivalent surface) or rejects with a stored
-   reason you can read on your manage page.
+The `tier` is also separate from the publisher's `visibility`
+(`public` / `private`), which controls who can see the publisher's nodes.
+
+#### Requesting verified status
+
+1. Sign in to the registry as an admin of the publisher.
+2. Open the publisher manage page (`/publishers/<publisher>/manage`), or
+   call `POST /v1/publishers/<publisher>/verification-request` directly.
+3. Give a justification, supporting links and a contact email.
+4. The registry operator approves or rejects the request. A rejection
+   names the criterion that is not met, and you can apply again once you
+   meet it.
 
 You may have at most one **pending** request per publisher at a time; you
-can `withdraw` a pending request and resubmit. Once a request is approved
-or rejected its row stays visible in your publisher's history for audit
-purposes.
+can withdraw a pending request and resubmit.
 
-### What's *not* implemented yet — being honest about it
-
-- The registry ships the tier field, the badge UI, the verification
-  request queue, and the audit log. **Per-tier rate-limit enforcement is
-  declarative**: today every publisher gets the same publish rate limit
-  regardless of `tier`.
-- `enterprise` is a label only today. The private-registry, per-tenant
-  isolation, and SSO surfaces it implies are not built.
-- Tier promotion is a manual operator action, not self-service. Approval
-  goes through the site-admin queue described above.
-
-For the registry-API field-level vocabulary (`tier`, `visibility`,
-verification request endpoints) see
-[`registry-api.md` §11](../spec/registry-api.md#11-publisher-tiers--verification-phase-3).
+For the field-level vocabulary (`tier`, `visibility`, the verification
+endpoints) see
+[`registry-api.md` §11](../spec/registry-api.md#11-publisher-tiers--verification).
 
 ---
 
@@ -1026,17 +1328,16 @@ verification request endpoints) see
 The workflow for adding a node to a registry:
 
 1. **Pick a similar manifest** as a template, from the open reference
-   set (`catalog/mxl-examples/`) or the worked examples
+   set (`catalog/example/`) or the worked examples
    (`docs/spec/examples/`). Match by role:
-   - source → [`test-pattern`](../spec/examples/test-pattern.node.airchain.yaml),
-     the canonical worked example, or
-     [`mxl-examples/file-loop`](../../catalog/mxl-examples/file-loop.manifest.airchain.yaml)
-     (transport ingests are `spec.sources[]` bindings in the airchain
-     file, not nodes).
-   - sink → [`mxl-examples/file-record`](../../catalog/mxl-examples/file-record.manifest.airchain.yaml).
-   - utility → [`mxl-examples/hello-broadcast`](../../catalog/mxl-examples/hello-broadcast.manifest.airchain.yaml).
-   - analyzer → the manifest built in the
-     [tutorial](./tutorial-build-your-first-node.md).
+   - source → [`example/file-loop`](../../catalog/example/file-loop.manifest.airchain.yaml)
+     (a transport ingest, such as an ST 2110 or SRT receiver, is a source
+     node too).
+   - generator → [`test-pattern`](../spec/examples/test-pattern.node.airchain.yaml),
+     the canonical worked example.
+   - sink → [`example/file-record`](../../catalog/example/file-record.manifest.airchain.yaml),
+     or, for a meter that reports through `spec.health`, the manifest
+     built in the [tutorial](./tutorial-build-your-first-node.md).
 
    Do not use a manifest carrying `metadata.deprecated` as a template;
    registries keep serving those for chains deployed against them.
@@ -1075,7 +1376,8 @@ section-specific traps; this is the cross-cutting list.
 - [ ] `metadata.name` matches `^[a-z][a-z0-9-]*$`. `metadata.version`
       is strict semver.
 - [ ] `metadata.manifestVersion: "0.1"` (quoted).
-- [ ] `metadata.publisher` and `spec.role` are set.
+- [ ] `metadata.publisher`, `metadata.ref` and `spec.role` are set, and
+      `ref` is `<publisher>/<name>`.
 - [ ] `spec.provisioning` has `type: container` and an `image`.
 - [ ] Every port has a unique `id` and a `media.type` from the closed
       set; every vendor type declares `flowType` and
@@ -1085,14 +1387,38 @@ section-specific traps; this is the cross-cutting list.
 
 ### Role / shape consistency
 
-- [ ] Every role except `utility` declares `integrations.mxl` with
-      `role` (array) and `flowTypes`.
-- [ ] `role: source` → zero media `inputs`.
-- [ ] `role: sink` → zero media `outputs`.
-- [ ] `role: analyzer` → at least one data or event output OR at least
-      one `spec.health.metrics[]` entry.
+- [ ] Every node declares `integrations.mxl` with `role` (array) and
+      `flowTypes`.
+- [ ] `role: source` → at least one output port; input ports only for a
+      return feed, such as the programme sent back to a remote guest.
+- [ ] `role: generator` → at least one output port and no input port.
+- [ ] `role: transform` → at least one input port and at least one
+      output port.
+- [ ] `role: sink` → at least one input port and no output port.
+- [ ] Every container the node runs is listed: the main one in
+      `spec.provisioning.image`, the rest in `spec.provisioning.sidecars[]`.
+- [ ] Every outside service the node calls is in
+      `spec.externalServices[]`.
 - [ ] `integrations.nmos.is12.supported: true` → paired with
       `is12.controlBlocks[]`.
+- [ ] `integrations.nmos.endpoint.port` is the port the node serves
+      its NMOS Node API and Connection API on.
+- [ ] The node exposes a Sender for each output port and a Receiver for
+      each input port, and reads or writes a flow only while that
+      Receiver or Sender is active.
+- [ ] Every IS-04 Sender and Receiver for an MXL flow carries the
+      `urn:x-nmos:tag:grouphint/v1.0` tag, and the role in its first
+      value is its port id.
+- [ ] A GUI the node serves is declared in `spec.operatorSurface.gui`
+      and uses relative URLs.
+- [ ] A node with settings declares `spec.settingsEndpoint`, and reads
+      or writes no flow until its first successful `PUT`.
+- [ ] Every port the node listens on for media or signalling from
+      outside the platform is in `spec.listeners[]`, and no setting
+      carries a listening port.
+- [ ] Every directory the node needs is in `spec.storage[]`, and every
+      setting that holds a file path names a location under a declared
+      `mountPath`.
 
 ### MXL
 
@@ -1104,6 +1430,8 @@ section-specific traps; this is the cross-cutting list.
 
 - [ ] Every metric in `spec.health.metrics[]` is actually emitted.
 - [ ] Every probe endpoint actually responds 200.
+- [ ] The settings endpoint answers `GET` and `PUT` as declared, and a
+      refused `PUT` applies nothing.
 - [ ] Comments at the top of the file flag *gaps* between the manifest
       and the binary.
 
@@ -1113,17 +1441,16 @@ section-specific traps; this is the cross-cutting list.
       `unspecified` when the object form is used;
       `metadata.license.summary` is ≤200 chars; `terms_url` parses as a
       URI reference.
-- [ ] `spec.license.entitlement.model: byol` has `byol.secretRef.path`
-      using one of `vault://`, `env://`, `aws-sm://`, `azure-kv://`,
-      `gcp-sm://`, `k8s://`; `model: dsl` has `dsl.controlPlane` and
-      `dsl.app`.
+- [ ] `spec.license.entitlement` carries no secret location (the
+      platform keeps the secret); `model: dsl` has `dsl.controlPlane`
+      and `dsl.app`.
 - [ ] `metadata.image.ref`, when present, is
       `<publisher>/<name>:<version>`.
 
-### Quality gates (airchain.live publish-time)
+### Quality gates (publish-time)
 
-The reference registry layers a small set of **quality gates** on top of
-the schema (§6.4). See [`registry-api.md` §10](../spec/registry-api.md#10-publish-time-quality-gates-airchainlive)
+A registry layers a small set of **quality gates** on top of
+the schema (§6.1). See [`registry-api.md` §10](../spec/registry-api.md#10-publish-time-quality-gates)
 for the full table; the fast pre-flight is `airchain validate --quality
 <file>` (or `airchain publish --dry-run`).
 
@@ -1133,13 +1460,13 @@ for the full table; the fast pre-flight is `airchain validate --quality
       rejected as `displayName_trivial`.
 - [ ] `metadata.license` is set in the object form
       (`{kind: free | commercial | unspecified, ...}`). Bare SPDX strings
-      pass with a `license_legacy_form` warning.
+      pass with a `license_string_form` warning.
 - [ ] When `metadata.license.kind` is `commercial`, `metadata.license.contact`
       is a non-empty email or URL.
 - [ ] `metadata.image.ref`, when set, has a semver-shaped tag — pin a
       concrete `:1.0.0`, never `:latest` / `:main` / `:edge`.
-- [ ] If `spec.health` is present, it has at least one `probes` or
-      `metrics` entry. (Absent `spec.health` is a warning, not an error.)
+- [ ] If `spec.health` is present, it has at least one `probes`,
+      `metrics` or `events` entry. (Absent `spec.health` is a warning, not an error.)
 - [ ] Advisory warnings (don't block publish, but recommended): include
       `examples`, `metadata.homepage`, `metadata.tags`,
       `spec.ui.longDescription`, and `spec.health`.
@@ -1147,8 +1474,9 @@ for the full table; the fast pre-flight is `airchain validate --quality
 ### Don't
 
 - **Don't declare features the spec does not define**: feedback loops,
-  sub-chain composition, dynamic topology, conditional routing,
-  runtime-resolved parameter binding.
+  dynamic topology, conditional routing, runtime-resolved parameter
+  binding. Sub-chains are graph documents of their own (airchain-spec.md
+  Part 9), not something a node manifest declares.
 - **Don't invent new core fields.** Use the `x-<vendor>-*` extension
   namespace; a runtime's own fields live under its vendor prefix.
 - **Don't embed manifest content inside an airchain file.** Manifests
@@ -1166,3 +1494,10 @@ for the full table; the fast pre-flight is `airchain validate --quality
 - **Authoritative spec**: read
   [Node Manifest](../spec/node-manifest.md) (Draft 0.1, unreleased) and
   the companion [JSON Schema](../spec/node-manifest.schema.json).
+- **Putting a node in a flow**: an airchain file names nodes by ref and
+  connects them. Read
+  [`quickstart.airchain`](../../catalog/example/quickstart.airchain) in
+  the open reference set, and
+  [Airchain Specification](../spec/airchain-spec.md) Part 2. An airchain
+  is published to a registry, found there and pulled from it, as a node
+  manifest is.

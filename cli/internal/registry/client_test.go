@@ -30,13 +30,13 @@ func TestNew_RejectsBadURL(t *testing.T) {
 	}
 }
 
-func TestNew_DefaultsToLocalhostWhenEmpty(t *testing.T) {
+func TestNew_DefaultsToThePublicRegistryWhenEmpty(t *testing.T) {
 	c, err := registry.New(registry.Options{})
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
-	if !strings.Contains(c.BaseURL(), "localhost") {
-		t.Errorf("expected localhost default, got %s", c.BaseURL())
+	if got, want := c.BaseURL(), "https://airchain.live"; got != want {
+		t.Errorf("default registry = %s, want %s", got, want)
 	}
 }
 
@@ -134,7 +134,7 @@ func TestClient_Resolve_HappyPath(t *testing.T) {
 		_, _ = w.Write([]byte(`{
 			"ref":"acme/compositor@0.1.1",
 			"publisher":"acme","name":"compositor","version":"0.1.1",
-			"manifest_url":"` + "" + `","manifest_sha256":"sha"}`))
+			"manifest_url":"` + "" + `","manifest_digest":"sha256:abc"}`))
 	}))
 	_ = srv
 	got, err := c.Resolve("acme/compositor")
@@ -143,6 +143,9 @@ func TestClient_Resolve_HappyPath(t *testing.T) {
 	}
 	if got.Version != "0.1.1" {
 		t.Errorf("version = %q", got.Version)
+	}
+	if got.ManifestDigest != "sha256:abc" {
+		t.Errorf("manifest_digest = %q", got.ManifestDigest)
 	}
 }
 
@@ -247,7 +250,7 @@ func TestClient_Publish_HappyPath(t *testing.T) {
 			t.Errorf("body mismatch")
 		}
 		w.WriteHeader(201)
-		_, _ = w.Write([]byte(`{"ref":"acme/compositor@0.1.1","version":"0.1.1","name":"compositor","publisher":"acme","manifest_url":"u","manifest_sha256":"s"}`))
+		_, _ = w.Write([]byte(`{"ref":"acme/compositor@0.1.1","version":"0.1.1","name":"compositor","publisher":"acme","manifest_url":"u","manifest_digest":"sha256:abc"}`))
 	}))
 	c.SetToken("pat")
 	res, err := c.Publish(registry.PublishOptions{
@@ -260,6 +263,9 @@ func TestClient_Publish_HappyPath(t *testing.T) {
 	}
 	if res.Version != "0.1.1" {
 		t.Errorf("version = %q", res.Version)
+	}
+	if res.ManifestDigest != "sha256:abc" {
+		t.Errorf("manifest_digest = %q", res.ManifestDigest)
 	}
 }
 
@@ -552,5 +558,94 @@ func TestClient_BaseURLAndHost(t *testing.T) {
 	// trailing slash should be stripped
 	if strings.HasSuffix(c.BaseURL(), "/") {
 		t.Errorf("BaseURL has trailing slash: %q", c.BaseURL())
+	}
+}
+
+// A sub-chain resolves through the same endpoint as a node. The
+// response says which kind the version holds, and carries no role, no
+// licence tier and no image fields for a sub-chain.
+func TestClient_Resolve_CarriesKind(t *testing.T) {
+	for _, kind := range []string{"Node", "Subchain"} {
+		c, _ := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path != "/api/v1/resolve" {
+				t.Errorf("path = %s", r.URL.Path)
+			}
+			_, _ = w.Write([]byte(`{
+				"ref":"acme/source-conditioning@0.1.0",
+				"publisher":"acme","name":"source-conditioning","version":"0.1.0",
+				"kind":"` + kind + `","manifest_digest":"sha256:abc",
+				"yanked":false,"deprecated":false}`))
+		}))
+		got, err := c.Resolve("acme/source-conditioning@^0.1.0")
+		if err != nil {
+			t.Fatalf("Resolve: %v", err)
+		}
+		if got.Kind != kind {
+			t.Errorf("kind = %q, want %q", got.Kind, kind)
+		}
+	}
+}
+
+// A sub-chain document is published to the node endpoint, with the same
+// headers, and its bytes are the body.
+func TestClient_Publish_SubchainUsesTheNodeEndpoint(t *testing.T) {
+	doc := []byte("apiVersion: airchain.io/v1\nkind: Subchain\nmetadata:\n  name: source-conditioning\n")
+	c, _ := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.URL.Path != "/api/v1/nodes/acme/source-conditioning/versions" {
+			t.Errorf("request = %s %s", r.Method, r.URL.Path)
+		}
+		if got := r.Header.Get("Content-Type"); got != "application/yaml" {
+			t.Errorf("Content-Type = %q", got)
+		}
+		if got := r.Header.Get("X-Airchain-Schema-Version"); got != registry.SchemaVersion {
+			t.Errorf("X-Airchain-Schema-Version = %q", got)
+		}
+		body, _ := io.ReadAll(r.Body)
+		if string(body) != string(doc) {
+			t.Errorf("body = %q", body)
+		}
+		w.WriteHeader(201)
+		_, _ = w.Write([]byte(`{"ref":"acme/source-conditioning@0.1.0","version":"0.1.0","kind":"Subchain","manifest_digest":"sha256:abc"}`))
+	}))
+	c.SetToken("pat")
+	got, err := c.Publish(registry.PublishOptions{Publisher: "acme", Name: "source-conditioning", ManifestYAML: doc})
+	if err != nil {
+		t.Fatalf("Publish: %v", err)
+	}
+	if got.Ref != "acme/source-conditioning@0.1.0" || got.ManifestDigest != "sha256:abc" {
+		t.Errorf("unexpected response: %+v", got)
+	}
+}
+
+// A publish of the other kind under a name is a 409 CONFLICT whose
+// details carry KIND_MISMATCH. A version collision is a 409 CONFLICT
+// too, and is not one.
+func TestClient_Publish_409KindMismatchTyped(t *testing.T) {
+	publish := func(status int, body string) error {
+		c, _ := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(status)
+			_, _ = w.Write([]byte(body))
+		}))
+		c.SetToken("pat")
+		_, err := c.Publish(registry.PublishOptions{Publisher: "acme", Name: "compositor", ManifestYAML: []byte("body")})
+		return err
+	}
+	const inDetails = `{"error":{"code":"CONFLICT","message":"refused","details":[{"code":"KIND_MISMATCH","path":"/kind","message":"the name holds a Node"}]}}`
+	for name, body := range map[string]string{
+		"in a details entry": inDetails,
+		"as the error code":  `{"error":{"code":"KIND_MISMATCH","message":"refused","details":[]}}`,
+	} {
+		if err := publish(409, body); !registry.IsKindMismatch(err) || !registry.IsConflict(err) {
+			t.Errorf("%s: expected IsKindMismatch and IsConflict, got %v", name, err)
+		}
+	}
+	if err := publish(409, `{"error":{"code":"CONFLICT","message":"version exists","details":[]}}`); registry.IsKindMismatch(err) {
+		t.Errorf("a version collision is not a kind mismatch, got %v", err)
+	}
+	if err := publish(422, inDetails); registry.IsKindMismatch(err) {
+		t.Errorf("only a 409 is a kind mismatch, got %v", err)
+	}
+	if registry.IsKindMismatch(errors.New("plain")) {
+		t.Errorf("a plain error is not a kind mismatch")
 	}
 }

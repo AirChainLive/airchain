@@ -1,0 +1,26 @@
+quickstart
+  ref:        example/quickstart@0.1.0
+  source:     <SOURCE>
+  kind:       Airchain
+  publisher:  example
+  apiVersion: airchain.io/v1
+  manifest:   v0.1
+  homepage:   https://github.com/AirChainLive/airchain/tree/main/examples/quickstart
+
+The airchain quickstart as a file: a test pattern with a tone, written to
+MXL as one video flow and one audio flow, and recorded to one MP4 file. It
+needs no outside signal, no secret and no licence, so it runs wherever it is
+imported.
+
+Nodes: 2
+  - Test Pattern (test-pattern) — example/test-pattern@0.1.0
+  - Recorder (file-record) — example/file-record@0.1.0
+Sub-chain instances: 0
+Connections: 2
+  - test-pattern.video_out → file-record.video_in
+  - test-pattern.audio_out → file-record.audio_in
+Open inputs: 0
+Parameters: 0
+Secrets: 0
+
+Tags: quickstart, demo, test-pattern, record, mxl

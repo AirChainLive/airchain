@@ -38,10 +38,21 @@ spec:
   provisioning:
     type: container
     image: registry.example.com/widget:1.0.0
+  inputs:
+    - id: video_in
+      media:
+        type: video/v210
+  outputs:
+    - id: video_out
+      media:
+        type: video/v210
   integrations:
     mxl:
       role: [reader, writer]
       flowTypes: [video]
+    nmos:
+      endpoint:
+        port: 8080
   health:
     probes:
       - kind: liveness
@@ -226,7 +237,7 @@ func TestPublish_NoQualityFlagSkipsGates(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		hit = true
 		w.WriteHeader(201)
-		_, _ = w.Write([]byte(`{"ref":"acme/widget@1.0.0","version":"1.0.0","manifest_url":"x","manifest_sha256":"x"}`))
+		_, _ = w.Write([]byte(`{"ref":"acme/widget@1.0.0","version":"1.0.0","manifest_url":"x","manifest_digest":"sha256:x"}`))
 	}))
 	defer srv.Close()
 

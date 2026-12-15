@@ -15,7 +15,7 @@ import (
 // the requested shape.
 //
 //	licenseBlock can be:
-//	  ""                  -> license absent (legacy / unspecified)
+//	  ""                  -> license absent (unspecified)
 //	  "free"              -> kind: free
 //	  "commercial"        -> kind: commercial + contact
 //	  "unspecified"       -> kind: unspecified
@@ -28,12 +28,24 @@ metadata:
   version: 1.0.0
   manifestVersion: "0.1"
   publisher: acme
+  ref: acme/test-node
 `
 	const tail = `spec:
-  role: utility
+  role: generator
   provisioning:
     type: container
     image: registry.example.com/test:1.0.0
+  outputs:
+    - id: video_out
+      media:
+        type: video/v210
+  integrations:
+    mxl:
+      role: [writer]
+      flowTypes: [video]
+    nmos:
+      endpoint:
+        port: 8080
 `
 	switch licenseBlock {
 	case "":

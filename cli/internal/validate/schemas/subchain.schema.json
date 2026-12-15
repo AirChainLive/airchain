@@ -1,0 +1,504 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://airchain.live/schemas/subchain.schema.json",
+  "title": "Airchain Sub-chain 0.1",
+  "description": "Authoritative JSON Schema for the Airchain Sub-chain document, draft 0.1 (unreleased). A sub-chain is a reusable, published graph fragment: boundary inputs and outputs, parameters, the node instances and nested sub-chain instances it runs, and the connections between them. A chain file instantiates it by ref in spec.subchains[]; the runtime expands every instance into ordinary nodes and connections before validation (airchain-spec.md Part 9). A sub-chain runs nothing of its own. Port media and parameter shapes are the node manifest's (node-manifest.schema.json), referenced, not copied. Every object is closed to unknown keys except vendor extensions of the form x-<vendor>-<key>.",
+  "type": "object",
+  "required": [
+    "apiVersion",
+    "kind",
+    "metadata",
+    "spec"
+  ],
+  "properties": {
+    "apiVersion": {
+      "type": "string",
+      "description": "API group and version. MUST be 'airchain.io/v1'.",
+      "const": "airchain.io/v1"
+    },
+    "kind": {
+      "type": "string",
+      "description": "Resource kind. MUST be 'Subchain'.",
+      "const": "Subchain"
+    },
+    "metadata": {
+      "$ref": "#/$defs/metadata"
+    },
+    "spec": {
+      "$ref": "#/$defs/publishedSpec"
+    }
+  },
+  "patternProperties": {
+    "^x-[a-z0-9]+-[A-Za-z0-9_.-]+$": {}
+  },
+  "additionalProperties": false,
+  "$defs": {
+    "metadata": {
+      "type": "object",
+      "description": "Identity of the sub-chain. The same identity rules as a node manifest: name, version, publisher and ref address it in the registry, and a ref names one kind of document: a node, a sub-chain or an airchain. The licences a sub-chain needs are those of the nodes it instantiates (airchain-spec.md Part 9, Licensing and health).",
+      "required": [
+        "name",
+        "version",
+        "manifestVersion",
+        "publisher"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "Lowercase kebab-case identifier, unique within the publisher across nodes, sub-chains and airchains.",
+          "pattern": "^[a-z][a-z0-9-]*$",
+          "maxLength": 64
+        },
+        "version": {
+          "type": "string",
+          "description": "Semantic version of the sub-chain (strict semver).",
+          "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.-]+)?(?:\\+[0-9A-Za-z.-]+)?$"
+        },
+        "manifestVersion": {
+          "type": "string",
+          "description": "Version marker. MUST be '0.1'. A runtime MUST reject a version it does not know.",
+          "const": "0.1"
+        },
+        "publisher": {
+          "type": "string",
+          "description": "Publisher identity and registry namespace.",
+          "pattern": "^[a-z0-9][a-z0-9-]*$"
+        },
+        "ref": {
+          "type": "string",
+          "description": "Canonical registry reference <publisher>/<name>. When present it MUST equal metadata.publisher + '/' + metadata.name.",
+          "pattern": "^[a-z0-9][a-z0-9-]*/[a-z][a-z0-9-]*$"
+        },
+        "deprecated": {
+          "$ref": "node-manifest.schema.json#/$defs/metadataDeprecated"
+        },
+        "homepage": {
+          "type": "string",
+          "description": "Project homepage URL.",
+          "format": "uri"
+        },
+        "description": {
+          "type": "string",
+          "description": "Short human-readable description."
+        },
+        "tags": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Free-form registry search tags."
+        }
+      },
+      "patternProperties": {
+        "^x-[a-z0-9]+-[A-Za-z0-9_.-]+$": {}
+      },
+      "additionalProperties": false
+    },
+    "body": {
+      "type": "object",
+      "description": "The graph fragment, shared by a published sub-chain's spec and a chain file's local definition (airchain-spec.schema.json, spec.definitions.subchains). Closed by the schema that uses it (unevaluatedProperties).",
+      "properties": {
+        "params": {
+          "type": "array",
+          "description": "Parameters an instance sets. Same shape as a node manifest's spec.config[] entry. A parameter without a default is required on every instance. Values reach inner config only through a whole-value { $param: <id> } reference, substituted when the chain loads and fixed for the deployment. A secret-ref parameter takes the id of a spec.secrets[] entry of the chain file.",
+          "items": {
+            "$ref": "node-manifest.schema.json#/$defs/configParam"
+          }
+        },
+        "inputs": {
+          "type": "array",
+          "description": "Boundary inputs: the flows an instance consumes. Referenced inside the body as '$inputs.<id>' on the from side of a connection.",
+          "items": {
+            "$ref": "#/$defs/boundaryInput"
+          }
+        },
+        "outputs": {
+          "type": "array",
+          "description": "Boundary outputs: the flows an instance produces. Referenced inside the body as '$outputs.<id>' on the to side of a connection, and from the parent as '<instanceId>.<id>' (or '<instanceId>.<memberId>' for one member of a family).",
+          "items": {
+            "$ref": "#/$defs/boundaryOutput"
+          }
+        },
+        "nodes": {
+          "type": "array",
+          "description": "Node instances inside the sub-chain. Expanded ids are '<instanceId>/<id>'.",
+          "items": {
+            "$ref": "#/$defs/innerNode"
+          }
+        },
+        "subchains": {
+          "type": "array",
+          "description": "Nested sub-chain instances. Expanded ids nest: '<instanceId>/<id>/<innerId>'. A nested instance has no licenses, placement, fabric or redundancy_mode: it takes them from the chain file's instance it expands under.",
+          "items": {
+            "$ref": "#/$defs/innerSubchainInstance"
+          }
+        },
+        "connections": {
+          "type": "array",
+          "description": "Internal edges, and the only wiring inside the body. The boundary is '$inputs.<id>' (from side only) and '$outputs.<id>' (to side only). A nested instance's input is fed by an edge whose to is '<id>.<inputId>'.",
+          "items": {
+            "$ref": "#/$defs/innerConnection"
+          }
+        },
+        "ui": {
+          "$ref": "node-manifest.schema.json#/$defs/ui",
+          "description": "Presentation hints, the node manifest's spec.ui shape. ui.config.layout groups lay out the params form."
+        }
+      },
+      "patternProperties": {
+        "^x-[a-z0-9]+-[A-Za-z0-9_.-]+$": {}
+      }
+    },
+    "publishedSpec": {
+      "description": "The spec of a published sub-chain: a body that names no local definition. 'local:' refs belong to the chain file that defines them and cannot travel in a published document.",
+      "allOf": [
+        {
+          "$ref": "#/$defs/body"
+        },
+        {
+          "properties": {
+            "subchains": {
+              "items": {
+                "properties": {
+                  "ref": {
+                    "not": {
+                      "pattern": "^local:"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      ],
+      "unevaluatedProperties": false
+    },
+    "localDefinition": {
+      "description": "A sub-chain defined inline in a chain file under spec.definitions.subchains.<name> and instantiated as 'local:<name>'. A body plus an optional description; it has no identity and no registry entry of its own, and travels with the chain file that defines it.",
+      "allOf": [
+        {
+          "$ref": "#/$defs/body"
+        },
+        {
+          "properties": {
+            "description": {
+              "type": "string",
+              "description": "What the profile is for."
+            }
+          }
+        }
+      ],
+      "unevaluatedProperties": false
+    },
+    "identifier": {
+      "type": "string",
+      "description": "Identifier of a node or sub-chain instance. The same pattern as a chain file identifier; it cannot contain '/', which is reserved for expanded ids.",
+      "pattern": "^[a-zA-Z_][a-zA-Z0-9_-]*$"
+    },
+    "expandedId": {
+      "type": "string",
+      "description": "An authored identifier, or an expanded id '<instanceId>/<innerId>' (nested instances nest further, up to the depth limit): the id of an element of the expanded graph. No field of a chain file takes one: a parent pins licences by product (spec.subchains[].licenses).",
+      "pattern": "^[a-zA-Z_][a-zA-Z0-9_-]*(/[a-zA-Z_][a-zA-Z0-9_-]*){0,4}$"
+    },
+    "subchainRef": {
+      "type": "string",
+      "description": "A published sub-chain, '<publisher>/<name>@<version-specifier>' with the version specifier required, resolved like a node ref; or 'local:<name>', a definition in the same chain file's spec.definitions.subchains.",
+      "pattern": "^(?:local:[a-z][a-z0-9-]*|[a-z0-9][a-z0-9-]*/[a-z][a-z0-9-]*@[A-Za-z0-9\\^~*.+_-]+)$"
+    },
+    "nodeRef": {
+      "type": "string",
+      "description": "Open ref string to a node manifest, as in a chain file's spec.nodes[].ref: '<publisher>/<name>@<version-specifier>' with the version specifier required, or 'localhost://<name>'.",
+      "pattern": "^(?:localhost://[a-zA-Z0-9_.-]+|[a-z0-9][a-z0-9-]*/[a-z][a-z0-9-]*@[A-Za-z0-9\\^~*.+_-]+)$"
+    },
+    "paramRef": {
+      "type": "object",
+      "description": "Whole-value parameter reference. The object is replaced by the value of the named parameter of the enclosing sub-chain. No templating: a $param never appears inside a string, and the object carries nothing else.",
+      "required": [
+        "$param"
+      ],
+      "properties": {
+        "$param": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]*$"
+        }
+      },
+      "additionalProperties": false
+    },
+    "value": {
+      "description": "A value inside a sub-chain body: any JSON value, in which an object carrying '$param' MUST be a well-formed paramRef and a string MUST NOT use the chain file's '${parameters.<id>}' templating (a sub-chain sees only its own params).",
+      "if": {
+        "type": "object",
+        "required": [
+          "$param"
+        ]
+      },
+      "then": {
+        "$ref": "#/$defs/paramRef"
+      },
+      "else": {
+        "not": {
+          "type": "string",
+          "pattern": "\\$\\{parameters\\."
+        },
+        "additionalProperties": {
+          "$ref": "#/$defs/value"
+        },
+        "items": {
+          "$ref": "#/$defs/value"
+        }
+      }
+    },
+    "valueMap": {
+      "type": "object",
+      "description": "A map of values (node config, instance params).",
+      "additionalProperties": {
+        "$ref": "#/$defs/value"
+      }
+    },
+    "boundaryCardinality": {
+      "type": "object",
+      "description": "A boundary port family. The family has exactly as many members as the integer value of the named parameter. Member ids come from indexPattern with {index} counting from 0. Inside the body the family is connected whole; only the parent addresses a single member.",
+      "required": [
+        "param",
+        "indexPattern"
+      ],
+      "properties": {
+        "param": {
+          "type": "string",
+          "description": "Id of an integer parameter of this sub-chain whose value is the member count.",
+          "pattern": "^[a-z][a-z0-9_]*$"
+        },
+        "indexPattern": {
+          "type": "string",
+          "description": "Template for member ids: a prefix, then '-' or '_', then '{index}' at the end, e.g. 'vcam-{index}'. Member ids therefore end in '-<n>' or '_<n>', which no boundary port id does.",
+          "pattern": "^[a-z][a-z0-9_-]*[-_]\\{index\\}$"
+        }
+      },
+      "patternProperties": {
+        "^x-[a-z0-9]+-[A-Za-z0-9_.-]+$": {}
+      },
+      "additionalProperties": false
+    },
+    "boundaryPortId": {
+      "type": "string",
+      "description": "Stable boundary port id, unique within the sub-chain's inputs and outputs. It never ends in '-' or '_' followed by digits, the form of a family member id.",
+      "allOf": [
+        {
+          "pattern": "^[a-z][a-z0-9_-]*$"
+        },
+        {
+          "not": {
+            "pattern": "[-_][0-9]+$"
+          }
+        }
+      ]
+    },
+    "boundaryPortFields": {
+      "type": "object",
+      "description": "Fields shared by boundary inputs and outputs. Media is the node manifest's media shape, so a vendor type carries flowType and requiresSdkExtension exactly as on a node port, and it MUST match the inner port the boundary port connects to (validation rule 21).",
+      "required": [
+        "id",
+        "media"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/boundaryPortId"
+        },
+        "displayName": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "media": {
+          "$ref": "node-manifest.schema.json#/$defs/media"
+        },
+        "cardinality": {
+          "$ref": "#/$defs/boundaryCardinality"
+        }
+      },
+      "patternProperties": {
+        "^x-[a-z0-9]+-[A-Za-z0-9_.-]+$": {}
+      }
+    },
+    "boundaryInput": {
+      "description": "A boundary input of the sub-chain.",
+      "allOf": [
+        {
+          "$ref": "#/$defs/boundaryPortFields"
+        },
+        {
+          "properties": {
+            "required": {
+              "type": "boolean",
+              "description": "An instance MUST feed this input, or list it as open (validation rule 16).",
+              "default": false
+            }
+          }
+        }
+      ],
+      "unevaluatedProperties": false
+    },
+    "boundaryOutput": {
+      "description": "A boundary output of the sub-chain. It has no 'required': an instance's outputs need not be read.",
+      "allOf": [
+        {
+          "$ref": "#/$defs/boundaryPortFields"
+        }
+      ],
+      "unevaluatedProperties": false
+    },
+    "layout": {
+      "type": "object",
+      "description": "Visual position inside the sub-chain's own canvas. Opaque to the runtime.",
+      "properties": {
+        "x": {
+          "type": "number"
+        },
+        "y": {
+          "type": "number"
+        }
+      },
+      "patternProperties": {
+        "^x-[a-z0-9]+-[A-Za-z0-9_.-]+$": {}
+      },
+      "additionalProperties": false
+    },
+    "innerNode": {
+      "type": "object",
+      "description": "A node instance inside a sub-chain. Placement, ST 2022-7 selectors, licence pins and open inputs are deployment concerns and stay out of a reusable fragment (a body takes outside flows through its boundary inputs, which the parent may list as open). The chain file's instance carries them for every node it expands to: placement, fabric and redundancy_mode as fields of the instance, and the licence by product (spec.subchains[].licenses), never by an expanded id.",
+      "required": [
+        "id",
+        "ref"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "ref": {
+          "$ref": "#/$defs/nodeRef"
+        },
+        "displayName": {
+          "type": "string"
+        },
+        "config": {
+          "$ref": "#/$defs/valueMap"
+        },
+        "layout": {
+          "$ref": "#/$defs/layout"
+        }
+      },
+      "patternProperties": {
+        "^x-[a-z0-9]+-[A-Za-z0-9_.-]+$": {}
+      },
+      "additionalProperties": false
+    },
+    "innerEndpoint": {
+      "type": "string",
+      "description": "'<id>.<port>' for an inner node or nested instance, or '$inputs.<id>' / '$outputs.<id>' for the boundary. A boundary endpoint names a declared port, never a member of a boundary family ('$outputs.vcam-0'): a body connects a boundary family whole (validation rule 18).",
+      "allOf": [
+        {
+          "pattern": "^(?:\\$inputs\\.[a-z][a-z0-9_-]*|\\$outputs\\.[a-z][a-z0-9_-]*|[a-zA-Z_][a-zA-Z0-9_-]*\\.[a-zA-Z_][a-zA-Z0-9_-]*)$"
+        },
+        {
+          "not": {
+            "pattern": "^\\$(?:inputs|outputs)\\..*[-_][0-9]+$"
+          }
+        }
+      ]
+    },
+    "innerSource": {
+      "description": "An endpoint that produces a flow: an inner output, a nested instance output, or a boundary input. Never a boundary output.",
+      "allOf": [
+        {
+          "$ref": "#/$defs/innerEndpoint"
+        },
+        {
+          "not": {
+            "pattern": "^\\$outputs\\."
+          }
+        }
+      ]
+    },
+    "innerConnection": {
+      "type": "object",
+      "description": "An edge inside a sub-chain. When both ends name a port family by its declared id, the edge maps member i to member i: a boundary family's parameter sizes the edge, or its members does when neither end is on the boundary.",
+      "required": [
+        "from",
+        "to"
+      ],
+      "properties": {
+        "from": {
+          "$ref": "#/$defs/innerSource"
+        },
+        "to": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/innerEndpoint"
+            },
+            {
+              "not": {
+                "pattern": "^\\$inputs\\."
+              }
+            }
+          ]
+        },
+        "mediaType": {
+          "type": "string",
+          "enum": [
+            "video",
+            "audio",
+            "ancillary",
+            "data",
+            "event"
+          ]
+        },
+        "members": {
+          "description": "On an edge that joins an output port family of one inner node or nested instance to an input port family of another, both named by their declared ids: the number of members both families have (validation rule 18). An integer, or a { $param: <id> } reference to an integer parameter. No other edge carries it: an edge with a boundary family at one end takes its size from that family's parameter.",
+          "oneOf": [
+            {
+              "type": "integer",
+              "minimum": 1
+            },
+            {
+              "$ref": "#/$defs/paramRef"
+            }
+          ]
+        }
+      },
+      "patternProperties": {
+        "^x-[a-z0-9]+-[A-Za-z0-9_.-]+$": {}
+      },
+      "additionalProperties": false
+    },
+    "innerSubchainInstance": {
+      "type": "object",
+      "description": "A nested sub-chain instance. It carries no openInputs, and no licenses, placement, fabric or redundancy_mode: only a chain file's instance carries those, and a nested instance takes them from it.",
+      "required": [
+        "id",
+        "ref"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "ref": {
+          "$ref": "#/$defs/subchainRef"
+        },
+        "displayName": {
+          "type": "string"
+        },
+        "params": {
+          "$ref": "#/$defs/valueMap"
+        },
+        "layout": {
+          "$ref": "#/$defs/layout"
+        }
+      },
+      "patternProperties": {
+        "^x-[a-z0-9]+-[A-Za-z0-9_.-]+$": {}
+      },
+      "additionalProperties": false
+    }
+  }
+}

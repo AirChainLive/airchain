@@ -1,0 +1,25 @@
+# Conformance registry: acme/local-leak. Deliberately invalid (rule 15):
+# a published sub-chain that contains a local: ref. subchain.schema.json
+# rejects it; see index.yaml registryInvalid.
+apiVersion: airchain.io/v1
+kind: Subchain
+metadata:
+  name: local-leak
+  version: 1.0.0
+  manifestVersion: "0.1"
+  publisher: acme
+  ref: acme/local-leak
+spec:
+  inputs:
+    - id: video_in
+      required: true
+      media: { type: video/v210 }
+  outputs:
+    - id: conformed
+      media: { type: video/v210 }
+  subchains:
+    - id: inner
+      ref: local:plain-conform
+  connections:
+    - { from: $inputs.video_in, to: inner.video_in }
+    - { from: inner.conformed, to: $outputs.conformed }

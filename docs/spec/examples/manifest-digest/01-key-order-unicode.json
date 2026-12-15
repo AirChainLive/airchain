@@ -1,0 +1,19 @@
+{
+  "apiVersion": "airchain.io/v1",
+  "kind": "Node",
+  "metadata": {
+    "name": "digest-vector",
+    "publisher": "example",
+    "version": "1.0.0",
+    "homepage": "</script> and U+2028 \u2028 stay as they are",
+    "description": "Gr\u00fc\u00dfe, \u65e5\u672c\u8a9e, emoji \ud83c\udfac, quote \" backslash \\ tab\t newline\n bell\u0007"
+  },
+  "spec": {
+    "alpha": "first",
+    "zeta": "last",
+    "\u00e9": "precomposed e-acute",
+    "e\u0301": "e + combining acute (a different key; no Unicode normalization)",
+    "\ud83d\ude00": "emoji key",
+    "\ue000": "private-use (sorts after the emoji in UTF-16, before it in UTF-8)"
+  }
+}
