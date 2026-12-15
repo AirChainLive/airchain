@@ -2204,7 +2204,7 @@ Suggested caching strategy:
 ```bash
 $ airchain login --registry https://registry.example
 Personal access token for registry.example: <pasted>
-✓ token validated on registry.example
+✓ authenticated as alice on registry.example
 saved credentials to /home/alice/.config/airchain/credentials.toml (mode 0600)
 
 $ airchain validate ./r128-meter.manifest.airchain.yaml

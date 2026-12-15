@@ -449,12 +449,27 @@ func (c *Client) FetchManifestYAML(publisher, name, version string) ([]byte, str
 
 // ----- Self ---------------------------------------------------------
 
-// Me mirrors /v1/me per spec §6. Only the bits the CLI reads are typed.
+// Me mirrors GET /v1/me per spec §6. The user's publishers are not part
+// of it; /v1/me/publishers lists them.
 type Me struct {
-	Username    string   `json:"username"`
-	DisplayName string   `json:"display_name"`
-	Email       string   `json:"email"`
-	Publishers  []string `json:"publishers"`
+	ID string `json:"id"`
+	// GitHubLogin is the user's name at one operator's identity provider
+	// (registry-api.md Appendix B). A registry with another sign-in
+	// leaves it out.
+	GitHubLogin string `json:"github_login,omitempty"`
+	Name        string `json:"name"`
+	Email       string `json:"email"`
+	Image       string `json:"image"`
+	CreatedAt   string `json:"created_at"`
+	Auth        MeAuth `json:"auth"`
+}
+
+// MeAuth says how the request was authenticated. Source is "cookie" for
+// a session and "pat" for a token; Scopes are the scopes the request
+// acts with.
+type MeAuth struct {
+	Source string   `json:"source"`
+	Scopes []string `json:"scopes"`
 }
 
 // GetMe calls /v1/me — used by `airchain login` to validate a PAT.
