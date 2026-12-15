@@ -140,6 +140,46 @@ jobs:
           echo "::endgroup::"
           exit "$status"
 
+      - name: Measure the layers and try the checks on broken images (temporary)
+        run: |
+          for target in $TARGETS; do
+            docker buildx build --builder "$BUILDER" --platform "$PLATFORM" \
+              --build-arg BUILD_JOBS=4 --target "$target" --provenance=false --quiet \
+              --output "type=oci,dest=/tmp/$target.tar" docker
+            python3 - "$target" <<'PY'
+          import json, sys, tarfile
+          tar = tarfile.open(f"/tmp/{sys.argv[1]}.tar")
+          blob = lambda d: json.load(tar.extractfile("blobs/" + d.replace(":", "/")))
+          m = json.load(tar.extractfile("index.json"))["manifests"][0]
+          m = blob(m["digest"])
+          if "manifests" in m: m = blob(m["manifests"][0]["digest"])
+          names = [h["created_by"] for h in blob(m["config"]["digest"])["history"] if not h.get("empty_layer")]
+          print("LAYERS", sys.argv[1], "total", sum(l["size"] for l in m["layers"]))
+          for l, n in zip(m["layers"], names): print("LAYER", sys.argv[1], l["size"], " ".join(n.split())[:110])
+          PY
+            rm "/tmp/$target.tar"
+          done
+          docker run --rm --entrypoint sh airchain-file-loop:dev -c '
+            ldd /usr/lib/libnvnmos.so; dpkg -l "libavahi*" libdbus-1-3 | tail -n +6
+            sed -n "/^avahi /,/^$/p;/^dbus /,/^$/p" /usr/share/licenses/THIRD-PARTY-NOTICES.txt; grep -E "^[a-z].* [0-9]" /usr/share/licenses/THIRD-PARTY-NOTICES.txt | wc -l'
+          docker run --rm -v "$PWD:/w" --entrypoint sh --user 0 airchain-file-loop:dev -c 'cp -L /usr/lib/libnvnmos.so /w/libnvnmos.so'
+          readelf -d libnvnmos.so | grep -E 'NEEDED|SONAME|RPATH|RUNPATH'; nm -a libnvnmos.so | grep -ciE ' (avahi_|dbus_)' || true
+          rm -f libnvnmos.so || sudo rm -f libnvnmos.so
+          printf 'FROM airchain-test-pattern:dev\nUSER 0\nRUN rm /usr/lib/*/libdns_sd.so.1*\nUSER mxl\n' | docker build -q -t broken-missing:dev -
+          printf 'FROM airchain-test-pattern:dev\nUSER 0\nRUN cat /usr/lib/*/libavahi-client.so.3 >> /usr/lib/libnvnmos.so\nUSER mxl\n' | docker build -q -t broken-static:dev -
+          for image in broken-missing broken-static; do
+            if bash docker/check-image.sh $image:dev test-pattern > /tmp/out; then echo "check-image.sh passes $image"; exit 1; fi
+            grep -A4 FAIL /tmp/out
+          done
+          cd examples/quickstart
+          chmod a+w recordings
+          docker compose up --detach --no-build --pull never test-pattern file-record
+          docker compose run --rm --no-deps platform || true
+          sleep 5
+          docker compose logs --no-color test-pattern | grep -iE 'dns|avahi|bonjour|mdns' | head -20 || true
+          docker compose down --volumes --timeout 20
+          sudo rm -f recordings/output.mp4
+
       - name: Run the quickstart
         run: |
           # file-record runs as uid 1000 and writes into this bind mount.
