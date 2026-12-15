@@ -70,7 +70,7 @@
           "pattern": "^[a-z0-9][a-z0-9-]*/[a-z][a-z0-9-]*$"
         },
         "license": {
-          "description": "Licensing posture (what the registry shows and the acquisition gate enforces). Either an SPDX identifier or 'LicenseRef-<name>' for the source licence, or the structured posture object. Runtime entitlement lives in spec.license.",
+          "description": "Licensing posture, a label the registry shows. Either an SPDX identifier or 'LicenseRef-<name>' for the source licence, or the structured posture object. Runtime entitlement lives in spec.license.",
           "oneOf": [
             {
               "type": "string",
@@ -126,7 +126,7 @@
       "properties": {
         "kind": {
           "type": "string",
-          "description": "Licensing posture. 'free': anyone may pull and run. 'commercial': an entitlement from the publisher is required to pull. 'unspecified': the publisher has not declared; this is LOCKED, treated exactly like 'commercial' by registries, runtimes and CLIs.",
+          "description": "Licensing posture, a label. 'free': anyone may use the node without an agreement. 'commercial': use needs an agreement with the publisher; see contact. 'unspecified': the publisher has not said; treated as 'commercial' when shown to a person. It neither opens nor closes a download: the registry's downloads setting does.",
           "enum": [
             "free",
             "commercial",
@@ -2284,7 +2284,7 @@
       "required": [
         "entitlement"
       ],
-      "description": "Runtime entitlement, in IAMT Dynamic Software Licensing vocabulary. Declarative: a registry displays it and gates acquisition; it never issues leases or enforces policy. When spec.license is absent the node has no runtime entitlement (model: none)."
+      "description": "Runtime entitlement, in IAMT Dynamic Software Licensing vocabulary. Declarative: a registry displays it, and never issues leases or enforces policy. When spec.license is absent the node has no runtime entitlement (model: none)."
     },
     "entitlement": {
       "type": "object",

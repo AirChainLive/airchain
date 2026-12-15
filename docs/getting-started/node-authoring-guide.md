@@ -675,31 +675,28 @@ Distinct from `spec.license` (run-time entitlement, §3.6). A bare SPDX
 string (`metadata.license: Apache-2.0`) is also accepted, but it states
 only the source licence, not a posture.
 
-Why the field exists: a registry, its OCI proxy, and the CLI need a
-deterministic answer for *every* node when a customer or CI tries to `pull`
-it. SPDX strings are taxonomy ("this is Apache-2.0"); the `kind` enum is a
-*posture* ("anyone may run this", or "talk to me first"). Without the
-posture, the website cannot decide whether to mint a licence token, the
-OCI proxy cannot decide whether to gate a pull, and the CLI cannot decide
-whether to prompt for `airchain license accept`.
+Why the field exists: a person who finds your node needs to know whether
+they may use it, and whom to ask. SPDX strings are taxonomy ("this is
+Apache-2.0"); the `kind` enum is a *posture* ("anyone may use this", or
+"talk to me first"). It is a label. It neither opens nor closes a
+download: that is the node's `downloads` setting on the registry (§6.2).
 
 Set `metadata.license.kind` to:
 
-- **`free`** if you want anyone to be able to pull and run your node without
-  restrictions. The registry surfaces a "free" badge; the OCI proxy
-  (`/v2/<publisher>/<node>/...`) allows anonymous pulls; the CLI's `pull`
-  flow does not require an explicit licence acceptance.
-- **`commercial`** if you require a licence token, paid agreement, or any
-  per-instance entitlement to run your node. The registry surfaces a
-  "commercial" badge with the `terms_url` and `contact` you declare; the
-  OCI proxy rejects pulls without a valid in-scope licence token (`401
-  UNAUTHORIZED`); the CLI requires `airchain license accept` before `pull`
-  succeeds.
-- **`unspecified`** if you have not decided. This is **locked**: treated
-  exactly like `commercial` by registries, runtimes and CLIs. Declare
-  `free` or `commercial` explicitly; the registry's publish-time quality
-  gates (§6.1) reject manifests that omit `metadata.license` entirely. A
+- **`free`** if anyone may use your node without an agreement. The
+  registry shows a "free" badge.
+- **`commercial`** if use needs an agreement with you, for example a paid
+  licence. The registry shows a "commercial" badge with the `terms_url`
+  and `contact` you declare, and `airchain pull` prints the contact. The
+  publisher of a commercial node must be verified (§6.2).
+- **`unspecified`** if you have not decided. It is treated as
+  `commercial` when it is shown to a person. Declare `free` or
+  `commercial` explicitly; the registry's publish-time quality gates
+  (§6.1) reject manifests that omit `metadata.license` entirely. A
   manifest with no `metadata.license` is read as `unspecified`.
+
+A paid licence is enforced at run time, by `spec.license` (§3.6), and not
+by the registry.
 
 The `terms_url` and `contact` fields surface in the registry UI. For
 `commercial` nodes the `contact` field is required (an empty contact on
@@ -741,8 +738,8 @@ URL all work.
 - **Conflating `metadata.license` with `spec.license`.** `metadata.license`
   describes the node's **licensing posture** (free or commercial).
   `spec.license` describes what the runtime needs to **run** it (`none`,
-  `byol`, `dsl`). A `commercial` node can need no run-time entitlement
-  (the registry gates the pull) or a BYOL secret.
+  `byol`, `dsl`). A `commercial` node can need no run-time entitlement,
+  a BYOL secret or a DSL lease.
 
 ### 3.8 `metadata.image` — canonical image reference
 
@@ -1219,7 +1216,7 @@ The three run-time entitlement models are covered in §3.6 above. Quick summary:
 A DSL node starts, then waits for its lease. `onMissingLicense` says what
 it does while it holds none: `STOP` (the default) processes no media until
 it is licensed, `DEGRADE` runs a reduced mode. The registry displays these
-fields and gates acquisition of the image; it never issues leases.
+fields; it never issues leases.
 
 Keep `metadata.license` (posture) and `spec.license` (run-time
 entitlement) **independent**. A GPL-3.0 node can need no entitlement; a
@@ -1299,12 +1296,12 @@ or placement.
 a verification rule, not a tier rule: a registry refuses a commercial
 publish from a publisher that is not verified. The verification criteria
 are published, objective and the same for every publisher
-([`registry-api.md` §11.7](../spec/registry-api.md#117-verification-criteria)).
+([`registry-api.md` §11.6](../spec/registry-api.md#116-verification-criteria)).
 
 The `tier` is also separate from the publisher's `visibility`
 (`public` / `private`), which controls who can see the publisher's nodes.
 A new publisher is `private`: its nodes are visible to its members and to
-holders of licence tokens it minted, and to nobody else. To open them to
+the people it gave access, and to nobody else. To open them to
 everyone, an admin of the publisher sets `visibility` to `public` with
 `PATCH /v1/publishers/<publisher>`
 ([`registry-api.md` §5.6](../spec/registry-api.md#56-update-a-publisher)).
@@ -1312,7 +1309,18 @@ everyone, an admin of the publisher sets `visibility` to `public` with
 A public publisher can keep single nodes private. `airchain publish
 --private` creates the node private with its first version, and
 `PATCH /v1/nodes/<publisher>/<name>` with `visibility` changes it later
-([`registry-api.md` §2.1](../spec/registry-api.md#21-visibility)).
+([`registry-api.md` §2.1](../spec/registry-api.md#21-visibility-and-downloads)).
+
+A node's `downloads` says who can download its image from the registry.
+It starts as `public` for a `free` node, and as `restricted` for any
+other: only your publisher's members and the people you gave access can
+then download the image, while anyone can still read the manifest of a
+public node. The same `PATCH` request with `downloads` changes it.
+
+A person you gave access uses their own account. Their server pulls with
+a token they created there, with the `read` scope; you never hand out a
+secret
+([`registry-api.md` §12.2](../spec/registry-api.md#122-credentials)).
 
 #### Requesting verified status
 
