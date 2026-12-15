@@ -93,7 +93,7 @@ A publisher is `public` or `private` (§5.6). A new publisher is `public`.
 - A member is identified by a session or a PAT (§3). A licence token is sent as `Authorization: Bearer <licence token>` (§11.6); any token of the publisher that is neither revoked nor expired opens the publisher, whatever its scope.
 - A member's credentials open a private publisher on every read endpoint of §4 and on the comparison of two versions (§17.2).
 - A licence token opens a private publisher on the node list (§4.1), node detail (§4.2), the version manifest (§4.3), the manifest download (§4.4), resolve (§4.5), publisher detail (§4.7), the list of versions (§4.9) and the comparison of two versions (§17.2).
-- A response that shows a private publisher to such a caller is not for a shared cache (§14).
+- A response that credentials opened or widened is not for a shared cache (§14).
 
 Visibility is independent of a node's licence posture: the OCI proxy gates the image of a `commercial` or `unspecified` node of a public publisher as well (§12.1).
 
@@ -339,7 +339,7 @@ The first and the third are the same resource under two paths: the `@{version}` 
 
 Content-Type: `application/yaml` or `application/json`. The YAML is the document as the publisher sent it; a manifest published as JSON is served as YAML written from it.
 **Headers:**
-- `Cache-Control: public, max-age=86400, immutable` (manifest content is immutable per version; the one-day lifetime bounds how long a cache serves a version after its delete, §5.3). For a private publisher it is `private, no-store` (§14)
+- `Cache-Control: public, max-age=86400, immutable` (manifest content is immutable per version; the one-day lifetime bounds how long a cache serves a version after its delete, §5.3). A response that only the caller's credentials opened is `private, no-store` (§14)
 - `ETag: "<manifest_digest>"`, for example `"sha256:<hex>"`, the same for the YAML and the JSON
 - `X-Airchain-Schema-Version: 0.1` (the manifest schema version the server
   validated the manifest against; independent of the `/v1` API path)
@@ -1966,7 +1966,7 @@ A caller who is not a registry operator gets `404 NOT_FOUND` (§11.5).
 | Validate, comparison of two manifests, health (§17) | `no-store` | |
 | Every response to an authenticated request of §3.2, §5, §6, §11 and §13.5, and licence verification | `private, no-store` | |
 
-- **Private publishers.** Where the table gives a lifetime, it is for public data. A response that shows or counts anything of a private publisher (§2.1), a `304` or an error included, MUST be `Cache-Control: private, no-store`, so that a shared cache never gives it to another caller. For a list, a search or a count across publishers, a registry MAY send `private, no-store` to every caller whose credentials open a private publisher.
+- **Responses that credentials opened.** The lifetimes in the table are for a response that an anonymous caller would also receive. A response that an anonymous caller would not have received MUST be `Cache-Control: private, no-store`, so that a shared cache never gives it to another caller. This holds for a read that the caller's credentials opened (§2.1), a `304` or an error included, and for a list, a search or a count that they widened. A registry MAY send `private, no-store` on every list, search and count to a caller whose credentials can widen one.
 - **Manifest content is immutable per version.** A delete (§5.3) does not reach a copy a cache already holds; the one-day lifetime bounds how long a shared cache keeps serving it.
 - A conditional GET sends `If-None-Match` with an `ETag` from an earlier response.
 
