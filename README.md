@@ -57,4 +57,4 @@ This repository (the specification, the schemas, the CLI, and the reference node
 
 ## Contributing and governance
 
-Changes go through issues and pull requests. Every commit carries a Developer Certificate of Origin sign-off (`git commit -s`); see [CONTRIBUTING.md](CONTRIBUTING.md). A governance charter (multi-vendor merge authority, semver with a deprecation window) is planned as part of the standardization track. Runtimes and registries are listed by their conformance statements, not by this repository.
+Changes go through issues and pull requests. Every commit carries a Developer Certificate of Origin sign-off (`git commit -s`); see [CONTRIBUTING.md](CONTRIBUTING.md) for how, and the [Code of Conduct](CODE_OF_CONDUCT.md) that applies to everyone taking part. Report security issues privately, as described in [SECURITY.md](SECURITY.md). A governance charter (multi-vendor merge authority, semver with a deprecation window) is planned as part of the standardization track. Runtimes and registries are listed by their conformance statements, not by this repository.
