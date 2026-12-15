@@ -852,7 +852,7 @@ policy. Leases come from a licence server
 
 | Field | Type | Notes |
 |---|---|---|
-| `displayName` | string | Falls back to `metadata.name` humanized. The `displayName_trivial` gate rejects a Title-cased copy of the slug. `Test Pattern (SMPTE bars and tone)`. |
+| `displayName` | string | Falls back to `metadata.name` humanized. The `displayName_trivial` gate rejects the slug itself. `Test Pattern (SMPTE bars and tone)`. |
 | `shortDescription` | string (max 200) | Blurb for cards. |
 | `longDescription` | string | Markdown-capable detail copy. |
 | `icon` | string | URI, relative path, or `builtin:<id>`. |
@@ -1188,7 +1188,7 @@ the per-code summary:
 | Code | Severity | Triggered when |
 |---|---|---|
 | `description_too_short` | error | `metadata.description` < 80 characters. |
-| `displayName_trivial` | error | No `spec.ui.displayName`, or the value is a Title-cased copy of the slug, identical to the publisher slug, or < 3 Levenshtein edits from `metadata.name`. |
+| `displayName_trivial` | error | No `spec.ui.displayName`, or the value is `metadata.name` itself or the publisher slug. |
 | `license_not_set` | error | `metadata.license` missing OR object form's `kind` not in `{free, commercial, unspecified}`. The SPDX-string form passes this gate but emits `license_string_form`. |
 | `commercial_license_no_contact` | error | `metadata.license.kind == "commercial"` but `metadata.license.contact` empty. |
 | `image_ref_mutable_tag` | error | `metadata.image.ref` set with a non-semver tag (`:latest`, `:main`, `:edge`, etc.). Pre-release tags (`-rc.1`) accepted. |
@@ -1197,6 +1197,7 @@ the per-code summary:
 | `no_homepage_url` | warning | `metadata.homepage` missing. |
 | `no_tags` | warning | `metadata.tags` missing or empty. |
 | `no_long_description` | warning | `spec.ui.longDescription` missing. |
+| `displayName_matches_name` | warning | `spec.ui.displayName` is `metadata.name` written out (`Test Pattern` for `test-pattern`), or < 3 Levenshtein edits from it. |
 | `no_health_block` | warning | `spec.health` absent entirely. |
 | `license_string_form` | warning | `metadata.license` is the SPDX-string form, which declares only the source licence. Use the object form to declare the posture. |
 | `subchain_unpinned_ref` | warning | A sub-chain names an inner node or nested sub-chain ref with a specifier wider than a patch range (`^` or `@latest`). |
@@ -1204,7 +1205,7 @@ the per-code summary:
 
 Every gate applies to a node manifest except the two on refs. A
 sub-chain gets `description_too_short`, `no_homepage_url` and `no_tags`
-on its `metadata`, the two gates on `spec.ui`, and
+on its `metadata`, the three gates on `spec.ui`, and
 `subchain_unpinned_ref`. An airchain gets `description_too_short`,
 `no_homepage_url`, `no_tags` and `airchain_unpinned_ref`; it has no
 `spec.ui`. The gates on the licence posture, images, health and

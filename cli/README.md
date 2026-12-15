@@ -113,14 +113,15 @@ with `--quality`.
 
 | `kind` | Errors | Warnings |
 |---|---|---|
-| `Node` | `description_too_short`, `displayName_trivial`, `license_not_set`, `commercial_license_no_contact`, `image_ref_mutable_tag`, `health_no_endpoints` | `no_examples`, `no_homepage_url`, `no_tags`, `no_long_description`, `no_health_block`, `license_string_form` |
-| `Subchain` | `description_too_short`, `displayName_trivial` | `no_homepage_url`, `no_tags`, `no_long_description`, `subchain_unpinned_ref` |
+| `Node` | `description_too_short`, `displayName_trivial`, `license_not_set`, `commercial_license_no_contact`, `image_ref_mutable_tag`, `health_no_endpoints` | `no_examples`, `no_homepage_url`, `no_tags`, `no_long_description`, `displayName_matches_name`, `no_health_block`, `license_string_form` |
+| `Subchain` | `description_too_short`, `displayName_trivial` | `no_homepage_url`, `no_tags`, `no_long_description`, `displayName_matches_name`, `subchain_unpinned_ref` |
 | `Airchain` | `description_too_short` | `no_homepage_url`, `no_tags`, `airchain_unpinned_ref` |
 
 A sub-chain is not a container and has no licence posture, health or
 examples of its own, so the gates on the licence, images, health and
-`examples` do not apply to it. `displayName_trivial` and
-`no_long_description` read its `spec.ui`. An airchain has none of those
+`examples` do not apply to it. `displayName_trivial`,
+`displayName_matches_name` and `no_long_description` read its `spec.ui`.
+An airchain has none of those
 and no `spec.ui` either: its gates read `metadata` and its refs. A
 licence belongs to a media function, so the three licence gates read a
 node manifest only.

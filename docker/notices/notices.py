@@ -8,7 +8,7 @@ while that stage's dependency data is still on disk, and once more in the
 notices stage, which merges what the stages collected:
 
   notices.py vcpkg     the vcpkg ports compiled into libmxl and mxl-info
-  notices.py conan     the Conan packages linked into libnvnmos
+  notices.py conan     the Conan packages libnvnmos is linked against
   notices.py cargo     the crates compiled into the Rust binaries
   notices.py rust      the Rust standard library
   notices.py project   an upstream project the image builds (MXL, NvNmos)
@@ -268,7 +268,14 @@ def cmd_vcpkg(args) -> None:
 # ---------------------------------------------------------------------------
 # Conan: the host packages of NvNmos's graph, and which of their static
 # libraries the linker took object files from (the link map of libnvnmos).
+# A package that libnvnmos loads as a shared library is in none of its
+# files; assemble names the Debian libraries that provide it.
 # ---------------------------------------------------------------------------
+
+
+def needed_libraries(path: str) -> list[str]:
+    """The shared libraries that an ELF file loads, by soname."""
+    return re.findall(r"\(NEEDED\).*\[(.+)\]", run("readelf", "-d", path))
 
 
 def as_list(value) -> list:
@@ -314,6 +321,7 @@ def cmd_conan(args) -> None:
     root = nodes["0"]
     link_map = Path(args.map).read_text(errors="replace")
     members = set(re.findall(r"(/[^\s()]+\.a)\(([^)\s]+)\)", link_map))
+    needed = needed_libraries(args.library)
 
     host = {}
     for node_id, trait in root["dependencies"].items():
@@ -356,6 +364,9 @@ def cmd_conan(args) -> None:
                 matched.add(archive)
         users = ", ".join(sorted(dependants.get(node_id, []))) or "NvNmos"
         header_only = node.get("package_type") == "header-library"
+        shared = [name for name in needed if (Path(folder) / "lib" / name).exists()]
+        if shared and archives:
+            fail(f"{args.file} loads {node['name']} and holds its object files too")
         if archives:
             linked = "object files from " + ", ".join(sorted(archives))
         elif header_only:
@@ -383,6 +394,8 @@ def cmd_conan(args) -> None:
                 },
             }
         )
+        if shared:
+            component.update({"files": [], "needed": shared, "loader": args.file})
         components.append(component)
     others = sorted({os.path.basename(a) for a, _ in members if a not in matched})
     print(f"notices.py: archives in the link map outside the Conan graph: {', '.join(others) or 'none'}",
@@ -540,10 +553,12 @@ SECTIONS = [
      "with its libraries."),
     ("conan", "Conan packages in libnvnmos",
      "NvNmos's build installs these packages with Conan, as its "
-     "src/conan.lock pins them, and links libnvnmos statically against "
-     "them. They are the host packages of the Conan graph. \"Linked\" says "
-     "which static libraries of the package the linker took object files "
-     "from, as the link map of libnvnmos records it."),
+     "src/conan.lock pins them, and links libnvnmos against them, statically "
+     "unless \"Linked\" names a shared library. They are the host packages "
+     "of the Conan graph. \"Linked\" says which static libraries of the "
+     "package the linker took object files from, as the link map of "
+     "libnvnmos records it, or which shared library libnvnmos loads, and the "
+     "Debian packages that provide it."),
     ("cargo", "Rust crates",
      "The crates that cargo tree lists as normal dependencies of the "
      "package that builds the file, on this platform. Build scripts, "
@@ -565,7 +580,8 @@ def entry(component: dict) -> str:
             lines.extend(f"    {'':<9} {more}" for more in wrapped[1:])
 
     field("Licence:", component.get("license") or "not declared by the package; see the texts")
-    field("In:", ", ".join(component["files"]))
+    linked_in = component["group"] != "conan" or component.get("objects") or component.get("needed")
+    field("In:", ", ".join(component["files"]) if linked_in else "no file of the image")
     field("Linked:", component.get("linked"))
     field("Source:", component.get("source"))
     field("SHA-256:", component.get("sha256"))
@@ -604,6 +620,48 @@ def merge_tree(source: Path, dest: Path) -> None:
         target.chmod(0o644)
 
 
+def debian_library(component: dict) -> None:
+    """Fills in a component that a file of the image loads as a shared
+    library: the Debian packages that provide it, with the libraries of the
+    same Debian source package that it loads in turn."""
+    source, files, packages = None, [], set()
+    queue, seen = list(component["needed"]), set()
+    while queue:
+        soname = queue.pop(0)
+        if soname in seen:
+            continue
+        seen.add(soname)
+        # dpkg-query also prints the diversions of a path, such as libc6's
+        # of the dynamic loader.
+        owner = next(line for line in run("dpkg-query", "-S", f"*/{soname}").splitlines()
+                     if not line.startswith(("diversion by ", "local diversion ")))
+        package, _, path = owner.rpartition(": ")
+        name, *origin = run(
+            "dpkg-query", "-W", "-f", "${Package}\t${source:Package}\t${source:Version}", package
+        ).split("\t")
+        source = source or origin
+        if origin != source:
+            continue
+        files.append(path)
+        packages.add(name)
+        queue += needed_libraries(path)
+    source_name, version = source
+    component.update(
+        {
+            "version": version,
+            "files": sorted(files),
+            "source": f"Debian source package {source_name} {version} "
+                      f"(https://snapshot.debian.org/package/{source_name}/{version}/)",
+            "sha256": None,
+            "recipe": None,
+            "packages": sorted(packages),
+            "linked": f"shared library: {component['loader']} loads "
+                      f"{', '.join(component['needed'])} at run time, from the Debian "
+                      f"packages {', '.join(sorted(packages))}",
+        }
+    )
+
+
 def cmd_assemble(args) -> None:
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
@@ -614,6 +672,8 @@ def cmd_assemble(args) -> None:
             merge_tree(source / "licenses", out)
         if (source / "components.json").exists():
             for component in json.loads((source / "components.json").read_text()):
+                if component.get("needed"):
+                    debian_library(component)
                 key = (component["group"], component["name"], component["version"])
                 if key in merged:
                     merged[key]["files"] = sorted(set(merged[key]["files"]) | set(component["files"]))
@@ -636,12 +696,14 @@ def cmd_assemble(args) -> None:
         f"docker/Dockerfile in {AIRCHAIN}. This file lists the code in the "
         "image's own files that others wrote: the upstream projects the image "
         "builds from source, and every component those builds link in "
-        "statically. Each entry names the files that contain the component, "
-        f"and the directory under {LICENSES}/ that holds its licence texts. "
+        "statically or load as a shared library. Each entry names the files "
+        "that contain the component, and the directory under "
+        f"{LICENSES}/ that holds its licence texts. "
         "The build generates this file from the dependency data of vcpkg, "
         "Conan, Cargo and Go, so each version is the one in the image."))
     text.append(paragraph(
-        "The image's Debian packages are not in this list. dpkg-query -W lists "
+        "The image's Debian packages are not in this list, except where an "
+        "entry names one that provides a shared library. dpkg-query -W lists "
         "them with their versions, and each package's copyright file is "
         "/usr/share/doc/<package>/copyright."))
 
@@ -682,7 +744,13 @@ def cmd_assemble(args) -> None:
         files = ", ".join(component["files"])
         build = component.get("build") or {}
         lines = []
-        if component["group"] == "conan" and not component.get("objects"):
+        if component.get("needed"):
+            lines.append(
+                f"{component['loader']} holds no object file of {component['name']}. It "
+                f"loads {', '.join(component['needed'])} at run time, from the Debian "
+                f"packages {', '.join(component['packages'])}, whose files are {files}.")
+            lines.append(f"Their source: {component['source']}.")
+        elif component["group"] == "conan" and not component.get("objects"):
             lines.append(
                 f"NvNmos's Conan graph holds {component['name']}, and no object "
                 f"file of its static libraries is in the link map of {files}.")
@@ -722,6 +790,7 @@ def main() -> None:
     p = sub.add_parser("conan")
     p.add_argument("--graph", required=True, help="the JSON of conan install --format=json")
     p.add_argument("--map", required=True, help="the linker map of the shipped file")
+    p.add_argument("--library", required=True, help="that file, as the build wrote it")
     p.add_argument("--file", required=True, help="the shipped path of that file")
     p.add_argument("--repo", required=True)
     p.add_argument("--ref", required=True)

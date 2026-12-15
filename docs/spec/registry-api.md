@@ -794,7 +794,7 @@ Content-Type: application/json
 
 The request takes a session; a PAT is refused with `403 FORBIDDEN` (§3.2). `name` is the publisher slug: 2 to 39 characters, lower-case letters, digits and hyphens, starting with a letter. `display_name` is required.
 
-The creating user becomes the publisher's `owner`. The publisher is created `private` (§2.1). A registry decides which slugs a user may claim and how a requester proves control of the namespace behind one (an identity-provider organisation, a domain), and MAY take further fields in the body for it. Appendix B gives one operator's rules.
+The creating user becomes the publisher's `owner`. The publisher is created `private` (§2.1) and not verified (§11). A registry decides which slugs a user may claim and how a requester proves control of the namespace behind one (an identity-provider organisation, a domain), and MAY take further fields in the body for it. Appendix B gives one operator's rules.
 
 Returns `201 Created`:
 
@@ -966,7 +966,7 @@ Quality gates by kind:
 | `license_not_set`, `commercial_license_no_contact`, `license_string_form` | `metadata.license` | not applied | not applied |
 | `no_tags` | `metadata.tags` | `metadata.tags` | `metadata.tags` |
 | `no_homepage_url` | `metadata.homepage` | `metadata.homepage` | `metadata.homepage` |
-| `displayName_trivial`, `no_long_description` | `spec.ui` | `spec.ui` | not applied: an airchain has no `spec.ui` |
+| `displayName_trivial`, `displayName_matches_name`, `no_long_description` | `spec.ui` | `spec.ui` | not applied: an airchain has no `spec.ui` |
 | `image_ref_mutable_tag`, `health_no_endpoints`, `no_health_block`, `no_examples` | applied | not applied | not applied |
 | `subchain_unpinned_ref` | not applied | `spec.nodes[].ref`, `spec.subchains[].ref` | not applied |
 | `airchain_unpinned_ref` | not applied | not applied | `spec.nodes[].ref`, `spec.subchains[].ref`, and the same two lists in each `spec.definitions.subchains` entry |
@@ -1207,7 +1207,7 @@ envelope shown in §10.3.
 | Code | Rule | Rationale |
 |---|---|---|
 | `description_too_short` | `metadata.description` ≥ 80 characters | Search and detail pages need real prose to surface a node usefully; one-liner descriptions starve discovery. |
-| `displayName_trivial` | `spec.ui.displayName` is set, distinct from `metadata.name` (case- and punctuation-insensitive), distinct from `metadata.publisher`, and ≥ 3 Levenshtein edits away from `metadata.name` | A title-cased copy of `name` adds no UI value; require an actual human-readable label. |
+| `displayName_trivial` | `spec.ui.displayName` is set, is not the same string as `metadata.name`, and is distinct from `metadata.publisher` (case- and punctuation-insensitive) | People read this label; a slug is written for machines. |
 | `license_not_set` | `metadata.license` is present and (object form) `metadata.license.kind` ∈ `{free, commercial, unspecified}` | Downstream consumers (runtime UIs, registries) need a deterministic licensing posture per node. The SPDX-string form counts as "set" but emits a `license_string_form` warning (§10.2). |
 | `commercial_license_no_contact` | When `metadata.license.kind == "commercial"`, `metadata.license.contact` is non-empty | Commercial nodes require a route for licensing inquiries; an empty contact field is a publishing oversight. |
 | `image_ref_mutable_tag` | When `metadata.image.ref` is set, it carries a tag and the tag portion (after `:`) matches `^\d+\.\d+\.\d+(-[A-Za-z0-9.-]+)?$` (semver shape; pre-release allowed) | Mutable tags (`:latest`, `:main`, `:edge`) make a published version's content non-immutable, breaking caches and reproducibility. Pin a concrete version. |
@@ -1225,6 +1225,7 @@ Warnings are advisory: the CLI prints them but exits zero (unless
 | `no_homepage_url` | `metadata.homepage` missing. Recommended so consumers can find docs / source. |
 | `no_tags` | `metadata.tags` missing or empty. Recommended so the node surfaces in registry search. |
 | `no_long_description` | `spec.ui.longDescription` missing. Recommended for richer node detail pages. |
+| `displayName_matches_name` | `spec.ui.displayName` is `metadata.name` written out, such as `Test Pattern` for `test-pattern`: the same apart from case, spaces and punctuation, or fewer than 3 Levenshtein edits away. Recommended to say more, such as `Test Pattern (SMPTE bars and tone)`. |
 | `no_health_block` | `spec.health` absent entirely. Recommended so the orchestrator has a liveness/readiness contract. |
 | `license_string_form` | `metadata.license` is the SPDX-string form (e.g. `"Apache-2.0"`), which names only the source licence. Use the object form `{kind: free \| commercial \| unspecified, ...}` to declare the posture. |
 | `subchain_unpinned_ref` | Sub-chains only: an inner node or nested sub-chain ref whose specifier is wider than a patch range (`^` or `@latest`). The sub-chain would expand differently over time. |
@@ -1322,9 +1323,9 @@ and a self-serve verification request queue.
 
 **Verification.** A publisher is verified when the registry has checked
 it against the published verification criteria (§11.7), which are open to
-every publisher. The check is the approval of a verification request
-(§11.5), or one a registry makes when the publisher is created (§5.4;
-Appendix B gives one operator's). `verified` is `true` from then on.
+every publisher. A new publisher is not verified. `verified` becomes
+`true` when the registry operator approves a verification request
+(§11.5), and in no other way.
 
 **Publishing a commercial node requires a verified publisher.** A registry
 MUST refuse to publish a node manifest whose `metadata.license.kind` is
@@ -2320,7 +2321,7 @@ The session cookie is `__Secure-authjs.session-token` (`authjs.session-token` ov
 
 **Users (§5.5, §6).** A `username` is a GitHub login, compared without regard to case. `/v1/me` and the operator responses of §11.5 and §13.5 carry it as `github_login`.
 
-**Publishers and names (§2, §5.4).** A publisher can be backed by a GitHub organisation. `POST /v1/publishers` takes an optional `github_org`. When it is given, the server requires the user to be a member of that organisation, checked with the user's GitHub grant when the publisher is created, and refuses the request with `403 FORBIDDEN` when the user is not a member or the check cannot be made. A publisher created with a `github_org` that passed this check is created with `verified: true` (§11). A publisher created without one names no organisation and is not verified. Publisher list and detail (§4.7) carry `github_org`. A name is reserved forever once a version is published under it; a yank does not free it. A publisher that hosts its own registry can publish under its slug here to hold it.
+**Publishers and names (§2, §5.4).** A publisher can be backed by a GitHub organisation. `POST /v1/publishers` takes an optional `github_org`. When it is given, the server requires the user to be a member of that organisation, checked with the user's GitHub grant when the publisher is created, and refuses the request with `403 FORBIDDEN` when the user is not a member or the check cannot be made. The check proves control of the namespace, the first criterion of §11.7. It does not verify the publisher: that takes the approval of a verification request (§11.5). A publisher created without a `github_org` names no organisation. Publisher list and detail (§4.7) carry `github_org`. A name is reserved forever once a version is published under it; a yank does not free it. A publisher that hosts its own registry can publish under its slug here to hold it.
 
 **Badges.** The `verified` and `enterprise` tiers (§11) are badges. The `certified` UI badge value ([`reference.md`](./reference.md)) is reserved for the operator.
 

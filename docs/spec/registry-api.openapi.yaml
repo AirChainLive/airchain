@@ -2691,7 +2691,9 @@ components:
         name: { $ref: "#/components/schemas/PublisherSlug" }
         display_name: { type: string }
         github_org: { type: [string, "null"] }
-        verified: { type: boolean }
+        verified:
+          type: boolean
+          description: False. A publisher is verified by approval (registry-api.md §11).
         description: { type: [string, "null"] }
         homepage_url: { type: [string, "null"] }
         created_at: { type: string, format: date-time }
