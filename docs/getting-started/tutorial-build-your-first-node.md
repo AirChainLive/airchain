@@ -65,9 +65,9 @@ Note in particular:
   registry API spec) would reject `:latest`.
 - `metadata.description` is full prose, not a stub. The
   `description_too_short` quality gate enforces this at publish time.
-- `spec.ui.displayName` is distinct from the slug. The
-  `displayName_trivial` quality gate rejects a Title-cased copy of the
-  slug.
+- `spec.ui.displayName` is written for people. The
+  `displayName_trivial` quality gate rejects the slug itself, and
+  `displayName_matches_name` warns about the slug written out.
 - `spec.settingsEndpoint` says where a platform pushes the recorder's
   settings, and `spec.storage` declares the directory it records into.
   Your node gets a settings endpoint in Step 4. It reads and writes no
@@ -152,8 +152,8 @@ Why each field:
   agreement with you. **Distinct from `spec.license`** (the run-time
   entitlement), which is set in Step 6.
 - `spec.ui.displayName` is the human-readable label the registry and
-  editors show. It is distinct from the slug: the `displayName_trivial`
-  quality gate (Step 7) rejects a missing label or a copy of the slug.
+  editors show. The `displayName_trivial` quality gate (Step 7) rejects
+  a missing label or the slug itself.
 - `metadata.image.ref` is the canonical image reference a registry's OCI
   proxy resolves; `spec.provisioning.image` is the wire reference the
   runtime pulls. The two may differ.
@@ -645,8 +645,8 @@ Common quality-gate failures:
 
 - `description_too_short` — bump `metadata.description` to ≥ 80
   characters of real prose.
-- `displayName_trivial` — set `spec.ui.displayName` to something more
-  informative than a Title-cased copy of the slug.
+- `displayName_trivial` — set `spec.ui.displayName` to a label people
+  can read, not the slug.
 - `image_ref_mutable_tag` — pin `metadata.image.ref` at a concrete
   semver, not `:latest`.
 

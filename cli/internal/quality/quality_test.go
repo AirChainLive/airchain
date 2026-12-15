@@ -158,15 +158,13 @@ func TestCheck_DisplayNameMatchesName(t *testing.T) {
 	hasFinding(t, fs, "displayName_trivial", SeverityError)
 }
 
-func TestCheck_DisplayNameCaseInsensitiveMatch(t *testing.T) {
-	fs := Check(mk(setAt("spec.ui.displayName", "Compositor")))
-	hasFinding(t, fs, "displayName_trivial", SeverityError)
-}
-
-func TestCheck_DisplayNameTrivialWhenOneEditAway(t *testing.T) {
-	// "compositor" -> "compositors": one edit. < 3 threshold.
-	fs := Check(mk(setAt("spec.ui.displayName", "compositors")))
-	hasFinding(t, fs, "displayName_trivial", SeverityError)
+func TestCheck_DisplayNameIsNameWrittenOut(t *testing.T) {
+	// The last one is a single edit away from "compositor".
+	for _, dn := range []string{"Compositor", "COMPOSITOR", "compositors"} {
+		fs := Check(mk(setAt("spec.ui.displayName", dn)))
+		hasFinding(t, fs, "displayName_matches_name", SeverityWarning)
+		mustNotHaveFinding(t, fs, "displayName_trivial")
+	}
 }
 
 func TestCheck_DisplayNameMissing(t *testing.T) {
@@ -525,7 +523,7 @@ func TestCheckSubchain_SharedGatesApply(t *testing.T) {
 	}{
 		{"short description", setAt("metadata.description", "too short"), "description_too_short", SeverityError},
 		{"no ui", deleteAt("spec.ui"), "displayName_trivial", SeverityError},
-		{"display name copies the name", setAt("spec.ui.displayName", "Source Conditioning"), "displayName_trivial", SeverityError},
+		{"display name copies the name", setAt("spec.ui.displayName", "Source Conditioning"), "displayName_matches_name", SeverityWarning},
 		{"no tags", deleteAt("metadata.tags"), "no_tags", SeverityWarning},
 		{"no homepage", deleteAt("metadata.homepage"), "no_homepage_url", SeverityWarning},
 		{"no long description", deleteAt("spec.ui.longDescription"), "no_long_description", SeverityWarning},
@@ -689,7 +687,7 @@ func TestCheckAirchain_NodeAndUIGatesDoNotApply(t *testing.T) {
 		setAt("spec.ui", map[string]any{"displayName": "studio-b"}),
 	))
 	for _, code := range []string{
-		"displayName_trivial", "no_long_description",
+		"displayName_trivial", "displayName_matches_name", "no_long_description",
 		"image_ref_mutable_tag", "health_no_endpoints", "no_health_block", "no_examples",
 		"subchain_unpinned_ref",
 	} {
