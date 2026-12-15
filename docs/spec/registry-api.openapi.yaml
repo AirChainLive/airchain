@@ -315,9 +315,12 @@ paths:
       tags: [discovery]
       operationId: listVersions
       summary: Versions of a node (registry-api.md §4.9).
-      description: Highest version first. Yanked versions are listed; deleted versions are not. Public publishers only.
+      description: Highest version first. Yanked versions are listed; deleted versions are not.
       security:
         - {}
+        - sessionCookie: []
+        - patAuth: []
+        - licenceToken: []
       parameters:
         - name: limit
           in: query
@@ -498,9 +501,11 @@ paths:
       tags: [tools]
       operationId: diffVersions
       summary: Compare two versions of one node (registry-api.md §17.2).
-      description: Public publishers only.
       security:
         - {}
+        - sessionCookie: []
+        - patAuth: []
+        - licenceToken: []
       parameters:
         - name: left
           in: query
@@ -2067,7 +2072,7 @@ components:
 
   headers:
     ImmutableCacheControl:
-      description: "`public, max-age=86400, immutable`. Manifest content is immutable per version."
+      description: "`public, max-age=86400, immutable`. Manifest content is immutable per version. For a private publisher, `private, no-store` (registry-api.md §14)."
       schema: { type: string }
     ManifestETag:
       description: The manifest digest, quoted, for example `"sha256:<hex>"`.

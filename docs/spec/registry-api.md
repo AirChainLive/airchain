@@ -91,8 +91,9 @@ A publisher is `public` or `private` (§5.6). A new publisher is `public`.
 - Anyone can read a public publisher and its nodes.
 - A private publisher and its nodes answer as unknown (`404`) to a caller who is neither a member of the publisher nor the holder of a licence token the publisher minted. Lists, search and counts leave them out for that caller.
 - A member is identified by a session or a PAT (§3). A licence token is sent as `Authorization: Bearer <licence token>` (§11.6); any token of the publisher that is neither revoked nor expired opens the publisher, whatever its scope.
-- A member's credentials open a private publisher on every read endpoint of §4 except the list of versions (§4.9) and the comparison of two versions (§17.2), which serve public publishers only.
-- A licence token opens a private publisher on the node list (§4.1), node detail (§4.2), the version manifest (§4.3), the manifest download (§4.4), resolve (§4.5) and publisher detail (§4.7).
+- A member's credentials open a private publisher on every read endpoint of §4 and on the comparison of two versions (§17.2).
+- A licence token opens a private publisher on the node list (§4.1), node detail (§4.2), the version manifest (§4.3), the manifest download (§4.4), resolve (§4.5), publisher detail (§4.7), the list of versions (§4.9) and the comparison of two versions (§17.2).
+- A response that shows a private publisher to such a caller is not for a shared cache (§14).
 
 Visibility is independent of a node's licence posture: the OCI proxy gates the image of a `commercial` or `unspecified` node of a public publisher as well (§12.1).
 
@@ -154,7 +155,7 @@ PAT scopes:
 
 A scope names a kind of action, not a publisher. A token acts for its user, and only within the user's membership: a scope grants nothing the user's role on the publisher (§5.5) does not. `publish:write` needs the `publisher`, `admin` or `owner` role there; `org:admin` needs `admin` or `owner`.
 
-A token with any scope reads the user's own record and memberships (§6). A token also identifies its user on the read endpoints of §4, so a member's token opens the private publishers the user belongs to (§2.1).
+A token with any scope reads the user's own record and memberships (§6). A token also identifies its user on the read endpoints of §4 and on the comparison of two versions (§17.2), so a member's token opens the private publishers the user belongs to (§2.1).
 
 These requests take a session and refuse a PAT with `403 FORBIDDEN`: creating a publisher (§5.4), creating, listing and revoking tokens (this section, §6), and listing the licence tokens issued to the user (§11.6).
 
@@ -338,7 +339,7 @@ The first and the third are the same resource under two paths: the `@{version}` 
 
 Content-Type: `application/yaml` or `application/json`. The YAML is the document as the publisher sent it; a manifest published as JSON is served as YAML written from it.
 **Headers:**
-- `Cache-Control: public, max-age=86400, immutable` (manifest content is immutable per version; the one-day lifetime bounds how long a cache serves a version after its delete, §5.3)
+- `Cache-Control: public, max-age=86400, immutable` (manifest content is immutable per version; the one-day lifetime bounds how long a cache serves a version after its delete, §5.3). For a private publisher it is `private, no-store` (§14)
 - `ETag: "<manifest_digest>"`, for example `"sha256:<hex>"`, the same for the YAML and the JSON
 - `X-Airchain-Schema-Version: 0.1` (the manifest schema version the server
   validated the manifest against; independent of the `/v1` API path)
@@ -542,7 +543,7 @@ The node's versions alone, highest first, for a client that follows a node witho
 }
 ```
 
-A yanked version is listed with `yanked: true` and the time of the yank. A deleted version is not listed (§5.3). `total` is the number of items in this response. An unknown node, and a node of a private publisher, answer `404 NOT_FOUND`.
+A yanked version is listed with `yanked: true` and the time of the yank. A deleted version is not listed (§5.3). `total` is the number of items in this response. A member of a private publisher, and the holder of a licence token it minted, can list the versions of its nodes (§2.1). An unknown node, and one the caller cannot see, answer `404 NOT_FOUND`.
 
 ### 4.10 Activity
 
@@ -1965,6 +1966,7 @@ A caller who is not a registry operator gets `404 NOT_FOUND` (§11.5).
 | Validate, comparison of two manifests, health (§17) | `no-store` | |
 | Every response to an authenticated request of §3.2, §5, §6, §11 and §13.5, and licence verification | `private, no-store` | |
 
+- **Private publishers.** Where the table gives a lifetime, it is for public data. A response that shows or counts anything of a private publisher (§2.1), a `304` or an error included, MUST be `Cache-Control: private, no-store`, so that a shared cache never gives it to another caller. For a list, a search or a count across publishers, a registry MAY send `private, no-store` to every caller whose credentials open a private publisher.
 - **Manifest content is immutable per version.** A delete (§5.3) does not reach a copy a cache already holds; the one-day lifetime bounds how long a shared cache keeps serving it.
 - A conditional GET sends `If-None-Match` with an `ETag` from an earlier response.
 
@@ -2064,7 +2066,7 @@ Content-Type: application/json
 { "left": "<yaml or json>", "right": "<yaml or json>" }
 ```
 
-Both are anonymous. Each manifest is written as JSON with sorted keys and two-space indentation, and the two texts are compared line by line. This rendering is for reading; it is not the canonical form of §16.
+Both answer an anonymous caller. Each manifest is written as JSON with sorted keys and two-space indentation, and the two texts are compared line by line. This rendering is for reading; it is not the canonical form of §16.
 
 ```json
 {
@@ -2083,7 +2085,7 @@ Both are anonymous. Each manifest is written as JSON with sorted keys and two-sp
 
 A line's `kind` is `context`, `add` or `remove`. The response to `POST /v1/diff` has `identical`, `stats` and `lines` only.
 
-For two versions, `left` and `right` are both required (`400 MALFORMED_REQUEST`). An unknown node or version, and a node of a private publisher, answer `404 NOT_FOUND`.
+For two versions, `left` and `right` are both required (`400 MALFORMED_REQUEST`). A member of a private publisher, and the holder of a licence token it minted, can compare the versions of its nodes (§2.1). An unknown node or version, and a node the caller cannot see, answer `404 NOT_FOUND`. For a node the caller cannot see, the answer is that of an unknown node, whether or not the versions exist.
 
 For two supplied manifests, each side is a string of up to 262144 characters (`400 MALFORMED_REQUEST` otherwise). A side that does not parse answers `200` with `"parseError": { "side": "left" | "right", "message": ... }`, `identical: false` and no lines.
 
@@ -2294,7 +2296,7 @@ The session cookie is `__Secure-authjs.session-token` (`authjs.session-token` ov
 
 **Publishers and names (§2, §5.4).** A publisher can be backed by a GitHub organisation. `POST /v1/publishers` takes an optional `github_org`. When it is given, the server requires the user to be a member of that organisation, checked with the user's GitHub grant when the publisher is created, and refuses the request with `403 FORBIDDEN` when the user is not a member or the check cannot be made. A publisher created with a `github_org` that passed this check is created with `verified: true` (§11). A publisher created without one names no organisation and is not verified. Publisher list and detail (§4.7) carry `github_org`. A name is reserved forever once a version is published under it; a yank does not free it. A publisher that hosts its own registry can publish under its slug here to hold it.
 
-**Unlisted nodes.** A publisher can mark a node unlisted on the website's manage page. An unlisted node is left out of the node list, search, tags, statistics and activity, and its detail, version manifest and resolve answer as unknown, for everyone but the publisher's members. Its manifest download stays reachable by its exact URL. This API has no field for it.
+**Unlisted nodes.** A publisher can mark a node unlisted on the website's manage page. An unlisted node is left out of the node list, search, tags, statistics and activity, and its detail, version manifest, resolve, list of versions and comparison of versions answer as unknown, for everyone but the publisher's members. Its manifest download stays reachable by its exact URL. This API has no field for it.
 
 **Badges.** The `verified` and `enterprise` tiers (§11) are badges. The `certified` UI badge value ([`reference.md`](./reference.md)) is reserved for the operator.
 
