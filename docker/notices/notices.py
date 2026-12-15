@@ -580,7 +580,8 @@ def entry(component: dict) -> str:
             lines.extend(f"    {'':<9} {more}" for more in wrapped[1:])
 
     field("Licence:", component.get("license") or "not declared by the package; see the texts")
-    field("In:", ", ".join(component["files"]))
+    linked_in = component["group"] != "conan" or component.get("objects") or component.get("needed")
+    field("In:", ", ".join(component["files"]) if linked_in else "no file of the image")
     field("Linked:", component.get("linked"))
     field("Source:", component.get("source"))
     field("SHA-256:", component.get("sha256"))
@@ -630,7 +631,10 @@ def debian_library(component: dict) -> None:
         if soname in seen:
             continue
         seen.add(soname)
-        owner = run("dpkg-query", "-S", f"*/{soname}").splitlines()[-1]
+        # dpkg-query also prints the diversions of a path, such as libc6's
+        # of the dynamic loader.
+        owner = next(line for line in run("dpkg-query", "-S", f"*/{soname}").splitlines()
+                     if not line.startswith(("diversion by ", "local diversion ")))
         package, _, path = owner.rpartition(": ")
         name, *origin = run(
             "dpkg-query", "-W", "-f", "${Package}\t${source:Package}\t${source:Version}", package
