@@ -1176,8 +1176,7 @@ Do not author manifests that reference these.
 A registry keeps a set of fields that live
 **on the registry**, not in the manifest. They show up in API responses
 and on the website, and the manifest references them indirectly (a
-publisher's `tier` / `visibility` is a property of the publisher, not
-the node). This section pins the vocabulary so authors and integrators
+publisher's `tier` is a property of the publisher, not the node). This section pins the vocabulary so authors and integrators
 agree on what each label means.
 
 ### Quality-gate codes (publish-time)
@@ -1244,20 +1243,29 @@ A publisher requests verification through the API (§11.3), which a
 registry's pages typically offer on the publisher manage page,
 `/publishers/<publisher>/manage`; the registry operator decides.
 
-### Publisher visibility vocabulary
+### Visibility vocabulary
 
-Stored on the publisher record as `visibility`. Orthogonal to `tier`:
-visibility controls *who can see* the publisher's nodes; the tier is only
-a badge.
+Stored as `visibility` on the publisher record, and on each node,
+sub-chain and airchain. Orthogonal to `tier`:
+visibility controls *who can see* them; the tier is only a badge.
+
+For a publisher:
 
 | Value | Description |
 |---|---|
-| `public` | Anyone can browse the publisher and its nodes via the website and the JSON API. The OCI proxy still gates `commercial` and `unspecified` nodes behind a licence token. |
+| `public` | Anyone can browse the publisher and its public nodes via the website and the JSON API. The OCI proxy still gates `commercial` and `unspecified` nodes behind a licence token. |
 | `private` | Default for a new publisher. Publisher and its nodes are hidden from anonymous and unauthenticated browse. The publisher's members, and holders of a licence token the publisher minted, see the publisher; everyone else gets a 404 (registry-api.md §2.1). |
 
 For others to see a new publisher's nodes, an admin of the publisher sets
 `visibility` to `public` (registry-api.md §5.6). The open reference set
 publishes `example` as `visibility: public`.
+
+For a node, a sub-chain or an airchain of a public publisher:
+
+| Value | Description |
+|---|---|
+| `public` | Default. Anyone can browse it. |
+| `private` | The publisher's members, and holders of a licence token that covers it, see it. Everyone else gets a 404 for its page, its manifest and its image. Set at the first publish (`airchain publish --private`) or later (registry-api.md §5.2). |
 
 ---
 

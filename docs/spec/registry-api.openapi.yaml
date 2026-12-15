@@ -369,6 +369,13 @@ paths:
           schema:
             type: string
             const: "0.1"
+        - name: visibility
+          in: query
+          description: |
+            The visibility of the node the first version creates. `public`
+            when absent. On a later version, a value that is not the
+            node's is refused with 409 `VISIBILITY_MISMATCH`.
+          schema: { $ref: "#/components/schemas/Visibility" }
       requestBody:
         required: true
         content:
@@ -395,7 +402,8 @@ paths:
             The version already exists or was deleted, or is not greater
             than the highest published (`CONFLICT`). With the detail code
             `KIND_MISMATCH`, the document's `kind` is not the name's kind
-            (registry-api.md §5.7).
+            (registry-api.md §5.7). With `VISIBILITY_MISMATCH`, the
+            `visibility` sent is not the node's (§5.1).
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
@@ -2242,7 +2250,8 @@ components:
           type: string
           description: |
             A quality-gate code (registry-api.md §10), or one of
-            `ALREADY_VERIFIED`, `REQUEST_PENDING` and `KIND_MISMATCH`
+            `ALREADY_VERIFIED`, `REQUEST_PENDING`, `KIND_MISMATCH` and
+            `VISIBILITY_MISMATCH`
             (registry-api.md §7).
         actual: {}
         required: {}
@@ -2300,7 +2309,7 @@ components:
       enum: [community, verified, enterprise]
     Visibility:
       type: string
-      description: Who can see a publisher and its nodes (registry-api.md §2.1). A new publisher is `private`.
+      description: Who can see a publisher, or one node of it (registry-api.md §2.1). A new publisher is `private`. A new node is `public` unless its first publish asks for `private`.
       enum: [public, private]
     MemberRole:
       type: string
@@ -2380,6 +2389,7 @@ components:
           oneOf:
             - $ref: "#/components/schemas/LicenseTier"
             - type: "null"
+        visibility: { $ref: "#/components/schemas/Visibility" }
         latest_version:
           description: The highest version that is not yanked. Null when every version is yanked.
           oneOf:
@@ -2498,6 +2508,7 @@ components:
           oneOf:
             - $ref: "#/components/schemas/LicenseTier"
             - type: "null"
+        visibility: { $ref: "#/components/schemas/Visibility" }
         latest_version:
           oneOf:
             - $ref: "#/components/schemas/SemVer"
@@ -2569,6 +2580,7 @@ components:
         publisher: { type: string }
         name: { type: string }
         version: { $ref: "#/components/schemas/SemVer" }
+        visibility: { $ref: "#/components/schemas/Visibility" }
         manifest_url: { type: string, format: uri }
         manifest_digest: { $ref: "#/components/schemas/ManifestDigest" }
         published_at: { type: string, format: date-time }
@@ -2598,6 +2610,7 @@ components:
         tags:
           type: array
           items: { type: string }
+        visibility: { $ref: "#/components/schemas/Visibility" }
         homepage_url:
           type: [string, "null"]
           description: Kept on the publisher. Setting it sets it for every node of the publisher.
@@ -2613,6 +2626,7 @@ components:
         tags:
           type: array
           items: { type: string }
+        visibility: { $ref: "#/components/schemas/Visibility" }
         homepage_url: { type: [string, "null"] }
 
     PublisherSummary:

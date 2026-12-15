@@ -169,16 +169,26 @@ func IsConflict(err error) bool {
 // and airchains"). A registry puts the code in a details entry of a 409
 // CONFLICT; the error's own code is read too.
 func IsKindMismatch(err error) bool {
-	const kindMismatch = "KIND_MISMATCH"
+	return isConflictWith(err, "KIND_MISMATCH")
+}
+
+// IsVisibilityMismatch reports whether err is a 409 that carries
+// VISIBILITY_MISMATCH: a publish that asks for a visibility other than
+// the node's own (registry-api.md §5.1).
+func IsVisibilityMismatch(err error) bool {
+	return isConflictWith(err, "VISIBILITY_MISMATCH")
+}
+
+func isConflictWith(err error, code string) bool {
 	var ae *APIError
 	if !errors.As(err, &ae) || ae.HTTPStatus != http.StatusConflict {
 		return false
 	}
-	if ae.Code == kindMismatch {
+	if ae.Code == code {
 		return true
 	}
 	for _, d := range ae.Details {
-		if d.Code == kindMismatch {
+		if d.Code == code {
 			return true
 		}
 	}
@@ -498,11 +508,16 @@ type PublishOptions struct {
 	Publisher    string
 	Name         string
 	ManifestYAML []byte
+	// Visibility is the visibility of the node the first version
+	// creates, "public" or "private". Empty leaves it to the registry.
+	Visibility string
 }
 
 // PublishResponse mirrors POST /v1/nodes/{publisher}/{name}/versions
 // per spec §5.1.
 type PublishResponse struct {
+	// Visibility is the node's own: "public" or "private".
+	Visibility     string `json:"visibility"`
 	Ref            string `json:"ref"`
 	Publisher      string `json:"publisher"`
 	Name           string `json:"name"`
@@ -641,6 +656,9 @@ func (c *Client) Publish(opts PublishOptions) (*PublishResponse, error) {
 	}
 	path := fmt.Sprintf("/nodes/%s/%s/versions",
 		url.PathEscape(opts.Publisher), url.PathEscape(opts.Name))
+	if opts.Visibility != "" {
+		path += "?visibility=" + url.QueryEscape(opts.Visibility)
+	}
 	req, err := c.newRequest(http.MethodPost, path, bytes.NewReader(opts.ManifestYAML))
 	if err != nil {
 		return nil, err

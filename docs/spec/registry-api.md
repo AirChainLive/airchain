@@ -88,11 +88,16 @@ A version is a Semantic Versioning 2.0.0 version, strictly: `MAJOR.MINOR.PATCH`,
 
 A publisher is `public` or `private`. A new publisher is `private`, and stays so until its `visibility` is set to `public` (§5.6).
 
-- Anyone can read a public publisher and its nodes.
+A node, a sub-chain and an airchain have a visibility of their own, `public` or `private`. A new one is `public`, unless its first publish asks for `private` (§5.1). Its publisher changes it at any time (§5.2). Below, "node" covers all three.
+
+- Anyone can read a public publisher and its public nodes.
 - A private publisher and its nodes answer as unknown (`404`) to a caller who is neither a member of the publisher nor the holder of a licence token the publisher minted. Lists, search and counts leave them out for that caller.
+- A private node of a public publisher answers as unknown (`404`) to a caller who is neither a member of the publisher nor the holder of a licence token the publisher minted that covers the node (§11.6). Lists, search, counts, tags, statistics, activity and feeds leave it out for that caller, and the OCI proxy answers for its image as for an unknown name (§12.1).
+- A private node of a private publisher is open to a caller whom both rules admit.
 - A member is identified by a session or a PAT (§3). A licence token is sent as `Authorization: Bearer <licence token>` (§11.6); any token of the publisher that is neither revoked nor expired opens the publisher, whatever its scope.
-- A member's credentials open a private publisher on every read endpoint of §4 and on the comparison of two versions (§17.2).
-- A licence token opens a private publisher on the node list (§4.1), node detail (§4.2), the version manifest (§4.3), the manifest download (§4.4), resolve (§4.5), publisher detail (§4.7), the list of versions (§4.9) and the comparison of two versions (§17.2).
+- A member's credentials open a private publisher and a private node on every read endpoint of §4 and on the comparison of two versions (§17.2).
+- A licence token opens a private publisher, and the private nodes it covers, on the node list (§4.1), node detail (§4.2), the version manifest (§4.3), the manifest download (§4.4), resolve (§4.5), publisher detail (§4.7), the list of versions (§4.9) and the comparison of two versions (§17.2).
+- A public sub-chain or airchain can name a private node. The reference stays readable in the document, and the node answers as unknown to a caller who cannot see it.
 - A response that credentials opened or widened is not for a shared cache (§14).
 
 Visibility is independent of a node's licence posture: the OCI proxy gates the image of a `commercial` or `unspecified` node of a public publisher as well (§12.1).
@@ -213,6 +218,7 @@ Response:
       "role": "transform",
       "tags": ["compositor", "video", "gpu", "graphics"],
       "license_tier": 0,
+      "visibility": "public",
       "latest_version": "0.1.1",
       "versions_count": 1,
       "published_at": "2026-04-22T18:00:00Z",
@@ -234,6 +240,7 @@ Response:
 | `description` | `spec.ui.shortDescription` of the latest published version, or its `metadata.description`. A publisher can edit it (§5.2). |
 | `tags` | `metadata.tags` and `spec.ui.tags` together. A publisher can edit them (§5.2). |
 | `license_tier` | The run-time entitlement model of `spec.license.entitlement.model`, as a number: `0` for `none` or no entitlement block, `1` for `byol`, `2` for `dsl`. |
+| `visibility` | The node's own visibility (§2.1). A private publisher hides its nodes whatever their own visibility. |
 | `latest_version` | The highest version that is not yanked. `null` when every version is yanked. |
 | `versions_count` | The node's versions, yanked ones included. A deleted version is not counted (§5.3). |
 | `published_at` | When `latest_version` was published. |
@@ -244,7 +251,7 @@ The list holds sub-chains and airchains as well as nodes, and `kind` says which 
 
 When another page exists, the response also carries `Link: <url>; rel="next"` (§8).
 
-With `format=csv` the body is the same page as CSV with a header row. The columns are `ref`, `publisher`, `publisher_tier`, `name`, `display_name`, `description`, `role`, `tags`, `license_tier`, `latest_version`, `versions_count`, `published_at`, `url`. Tags are joined with `;`.
+With `format=csv` the body is the same page as CSV with a header row. The columns are `ref`, `publisher`, `publisher_tier`, `name`, `display_name`, `description`, `role`, `tags`, `license_tier`, `visibility`, `latest_version`, `versions_count`, `published_at`, `url`. Tags are joined with `;`.
 
 ### 4.2 Node detail
 
@@ -271,6 +278,7 @@ Response:
   "tags": ["compositor", "video"],
   "role": "transform",
   "license_tier": 0,
+  "visibility": "public",
   "latest_version": "0.1.1",
   "versions": [
     {
@@ -288,7 +296,7 @@ Response:
 }
 ```
 
-`long_description` is Markdown, from `spec.ui.longDescription`. `homepage_url` is the publisher's homepage. `versions` lists every version, highest first, yanked ones included with `yanked: true`; a deleted version is not listed (§5.3). Each entry's `url` is the version manifest (§4.3) and its `manifest_digest` is defined in §16.
+`long_description` is Markdown, from `spec.ui.longDescription`. `homepage_url` is the publisher's homepage. `visibility` is the node's own (§2.1). `versions` lists every version, highest first, yanked ones included with `yanked: true`; a deleted version is not listed (§5.3). Each entry's `url` is the version manifest (§4.3) and its `manifest_digest` is defined in §16.
 
 An unknown node, and one the caller cannot see, answer `404 NOT_FOUND`.
 
@@ -543,7 +551,7 @@ The node's versions alone, highest first, for a client that follows a node witho
 }
 ```
 
-A yanked version is listed with `yanked: true` and the time of the yank. A deleted version is not listed (§5.3). `total` is the number of items in this response. A member of a private publisher, and the holder of a licence token it minted, can list the versions of its nodes (§2.1). An unknown node, and one the caller cannot see, answer `404 NOT_FOUND`.
+A yanked version is listed with `yanked: true` and the time of the yank. A deleted version is not listed (§5.3). `total` is the number of items in this response. A member of the publisher, and the holder of a licence token that opens it (§2.1), can list the versions of a private node and of a private publisher's nodes. An unknown node, and one the caller cannot see, answer `404 NOT_FOUND`.
 
 ### 4.10 Activity
 
@@ -652,7 +660,9 @@ A registry MUST accept a manifest of up to 256 KiB (262144 bytes), measured on t
 10. Apply the registry's quality gates, if any (§10).
 11. For a node, probe the image named by `spec.provisioning.image`: an unauthenticated `HEAD` for its manifest at the image's own registry, with a 5 second limit. When the image names this registry's own host, the registry looks for it in its own store instead (§12.3), and finds an image pushed under that name and reference on the first publish of the name as on any later one. The probe is advisory. A failed probe adds a warning and never blocks the publish.
 
-The first version published under a name creates the node. Each publish sets the node's display name, description, long description, role, licence tier and tags from the new manifest (§4.1).
+The first version published under a name creates the node. The query parameter `visibility`, `public` or `private`, gives the new node its visibility (§2.1); without it the node is `public`. On a later version the parameter changes nothing: when it differs from the node's visibility, the registry refuses the publish with `409 CONFLICT` and the detail code `VISIBILITY_MISMATCH`. The node's visibility changes through §5.2 alone.
+
+Each publish sets the node's display name, description, long description, role, licence tier and tags from the new manifest (§4.1).
 
 **Success (201 Created):**
 ```json
@@ -662,6 +672,7 @@ The first version published under a name creates the node. Each publish sets the
   "publisher": "acme",
   "name": "compositor",
   "version": "0.1.2",
+  "visibility": "public",
   "manifest_url": "https://registry.example/api/v1/nodes/acme/compositor@0.1.2/manifest.yaml",
   "manifest_digest": "sha256:...",
   "published_at": "2026-04-25T12:00:00.000Z",
@@ -673,16 +684,16 @@ The first version published under a name creates the node. Each publish sets the
 }
 ```
 
-`url` is optional. When present, it is the document's page on the registry's website, and its path is the registry's own. `warnings` is always present. It holds an `OCI_IMAGE_UNREACHABLE` entry (`code`, `message`) for an image the probe could not reach, then the quality-gate warnings (§10.3).
+`visibility` is the node's own (§2.1). `url` is optional. When present, it is the document's page on the registry's website, and its path is the registry's own. `warnings` is always present. It holds an `OCI_IMAGE_UNREACHABLE` entry (`code`, `message`) for an image the probe could not reach, then the quality-gate warnings (§10.3).
 
 `image_digest` is in the response to the publish of a media function. It is the OCI digest (`sha256:<hex>`) of the image the registry held as `<publisher>/<name>:<version>` in its own store (§12.3) when the version was published, and `null` when it held no such image or could not read it. The registry records it with the version. A sub-chain or an airchain has no image, and the response to its publish has no `image_digest`.
 
 **Failure modes:**
-- `400 MALFORMED_REQUEST`: malformed YAML/JSON, or a body that is not a manifest object
+- `400 MALFORMED_REQUEST`: malformed YAML/JSON, a body that is not a manifest object, or a `visibility` other than `public` and `private`
 - `401 UNAUTHORIZED`: no auth
 - `403 FORBIDDEN`: a token without `publish:write`, a user who is not a member of `<publisher>` with a role that may publish, or a `commercial` node from a publisher that is not verified
 - `404 NOT_FOUND`: publisher doesn't exist (must create publisher first)
-- `409 CONFLICT`: version already exists or was deleted, or proposed version ≤ the highest published
+- `409 CONFLICT`: version already exists or was deleted, or proposed version ≤ the highest published; with `VISIBILITY_MISMATCH`, the `visibility` sent is not the node's
 - `413 MANIFEST_TOO_LARGE`: the manifest is larger than the registry accepts
 - `422 MANIFEST_INVALID`: an unsupported schema version, schema validation failed, an airchain lacks metadata a registry requires (§5.7), the manifest has no canonical form, or its identity does not match the URL; details in error body (§7)
 - `422 QUALITY_GATE_FAILED`: a quality gate failed (§10.3)
@@ -702,9 +713,11 @@ Body, a partial JSON merge:
 }
 ```
 
-Allowed fields: `description` (string), `long_description` (string or `null`), `tags` (array of strings), `homepage_url` (string or `null`). At least one is required. Manifest content stays immutable per version.
+Allowed fields: `description` (string), `long_description` (string or `null`), `tags` (array of strings), `visibility` (`public` or `private`, §2.1), `homepage_url` (string or `null`). At least one is required. Manifest content stays immutable per version.
 
-`homepage_url` is kept on the publisher: a registry holds one homepage per publisher, and setting it here sets it for every node of that publisher. The next publish sets `description`, `long_description` and `tags` again from the new manifest (§5.1).
+`homepage_url` is kept on the publisher: a registry holds one homepage per publisher, and setting it here sets it for every node of that publisher. The next publish sets `description`, `long_description` and `tags` again from the new manifest (§5.1). It leaves `visibility` as it is.
+
+A change of `visibility` takes effect on the next request and is written to the publisher's audit log (§13.1). Setting a node `private` does not recall what others have already pulled.
 
 Requires `publish:write` and a role that may publish. Returns `200`:
 
@@ -716,6 +729,7 @@ Requires `publish:write` and a role that may publish. Returns `200`:
   "description": "...",
   "long_description": "Updated rendered description...",
   "tags": ["new-tag", "...existing..."],
+  "visibility": "public",
   "homepage_url": "https://acme.example"
 }
 ```
@@ -991,6 +1005,7 @@ Its node list item (§4.1):
   "role": null,
   "tags": ["quickstart", "demo", "test-pattern", "record", "mxl"],
   "license_tier": null,
+  "visibility": "public",
   "latest_version": "0.1.0",
   "versions_count": 1,
   "published_at": "2026-04-25T12:00:00.000Z",
@@ -1113,6 +1128,7 @@ Some errors refine their code with a `code` in a `details` entry:
 | `ALREADY_VERIFIED` | `403 FORBIDDEN` | A verification request for a publisher that is verified (§11.3). |
 | `REQUEST_PENDING` | `409 CONFLICT` | A verification request while another is pending (§11.3). |
 | `KIND_MISMATCH` | `409 CONFLICT` | A publish of a `kind` other than the name's kind (§5.7). |
+| `VISIBILITY_MISMATCH` | `409 CONFLICT` | A publish whose `visibility` is not the node's (§5.1). |
 
 Three responses do not use this shape. A failed licence verification adds `"valid": false` beside `code` (§11.6). The health check answers `503` with its own body (§17.3). The OCI proxy uses the error shape of the OCI Distribution Specification (§12).
 
@@ -1537,7 +1553,7 @@ Three scope kinds:
 | `publisher` | Every node under one publisher. |
 | `catalog` | Every node on the registry. Minted only by the registry operator (§3.2), for runtime bootstrap cases. |
 
-A licence token sent as `Authorization: Bearer` on a read request also opens a private publisher that minted it (§2.1).
+A licence token sent as `Authorization: Bearer` on a read request also opens a private publisher that minted it, and that publisher's private nodes it covers (§2.1).
 
 #### Mint a licence token
 
@@ -1741,17 +1757,17 @@ GET  /v2/<publisher>/<node>/blobs/<digest>             fetch blob (streamed)
 (`sha256:<hex>`). `<digest>` for blobs is always the `sha256:<hex>`
 content-address.
 
-Free-licensed nodes (`metadata.license.kind: free`) allow anonymous
+Free-licensed public nodes (`metadata.license.kind: free`) allow anonymous
 pulls; commercial / unspecified nodes require a valid in-scope licence
 token at the `Authorization` header. The posture is read from the node's latest version. A node whose latest manifest declares no posture is treated as `unspecified`.
 
-A member of the publisher reads that publisher's images with a personal access token, whatever the image's licence. The token may have any scope, and it travels in either form of §12.3. An image of a private publisher answers `404 NAME_UNKNOWN` to anyone who cannot see the publisher (§2.1), exactly as an unknown name does.
+A member of the publisher reads that publisher's images with a personal access token, whatever the image's licence. The token may have any scope, and it travels in either form of §12.3. An image of a private publisher, or of a private node, answers `404 NAME_UNKNOWN` to anyone who cannot see the node (§2.1), exactly as an unknown name does. A licence token that opens a private node opens its image, whatever the image's licence.
 
 | Answer | When |
 |---|---|
 | `401 UNAUTHORIZED`, with the challenge of §12.2 | A token is needed and is missing, malformed, unknown, revoked or expired. |
 | `403 DENIED` | The token is valid and does not cover the node. |
-| `404 NAME_UNKNOWN` | No media function is published under the name. This holds for a name whose image was pushed before its first publish (§12.3), and for a sub-chain or an airchain. A private publisher's image answers the same to a caller who cannot see the publisher. |
+| `404 NAME_UNKNOWN` | No media function is published under the name. This holds for a name whose image was pushed before its first publish (§12.3), and for a sub-chain or an airchain. A private publisher's image, and a private node's, answers the same to a caller who cannot see the node. |
 | `404 MANIFEST_UNKNOWN`, `404 BLOB_UNKNOWN` | The node is known; the image manifest or blob is not stored. |
 | `400 NAME_INVALID` | The path is not a repository of two segments, or a reference or digest is malformed. |
 | `405 UNSUPPORTED` | An operation of the OCI specification that the proxy does not serve, such as a tag list. |
@@ -1869,6 +1885,7 @@ Records publisher-level state changes. Event vocabulary:
 | Event | When written |
 |---|---|
 | `visibility_change` | Publisher `visibility` flipped between `public` and `private`. |
+| `node_visibility_change` | A node's `visibility` flipped between `public` and `private` (§5.2). The states carry `node_ref` and `visibility`. |
 | `tier_change` | Publisher `tier` flipped (`community` → `verified`, etc.). |
 | `verification_requested` | Publisher submitted a verification request. |
 | `verification_withdrawn` | Publisher withdrew an open request. |
@@ -2085,7 +2102,7 @@ Both answer an anonymous caller. Each manifest is written as JSON with sorted ke
 
 A line's `kind` is `context`, `add` or `remove`. The response to `POST /v1/diff` has `identical`, `stats` and `lines` only.
 
-For two versions, `left` and `right` are both required (`400 MALFORMED_REQUEST`). A member of a private publisher, and the holder of a licence token it minted, can compare the versions of its nodes (§2.1). An unknown node or version, and a node the caller cannot see, answer `404 NOT_FOUND`. For a node the caller cannot see, the answer is that of an unknown node, whether or not the versions exist.
+For two versions, `left` and `right` are both required (`400 MALFORMED_REQUEST`). A member of the publisher, and the holder of a licence token that opens it (§2.1), can compare the versions of a private node and of a private publisher's nodes. An unknown node or version, and a node the caller cannot see, answer `404 NOT_FOUND`. For a node the caller cannot see, the answer is that of an unknown node, whether or not the versions exist.
 
 For two supplied manifests, each side is a string of up to 262144 characters (`400 MALFORMED_REQUEST` otherwise). A side that does not parse answers `200` with `"parseError": { "side": "left" | "right", "message": ... }`, `identical: false` and no lines.
 
@@ -2304,8 +2321,6 @@ The session cookie is `__Secure-authjs.session-token` (`authjs.session-token` ov
 **Users (§5.5, §6).** A `username` is a GitHub login, compared without regard to case. `/v1/me` and the operator responses of §11.5 and §13.5 carry it as `github_login`.
 
 **Publishers and names (§2, §5.4).** A publisher can be backed by a GitHub organisation. `POST /v1/publishers` takes an optional `github_org`. When it is given, the server requires the user to be a member of that organisation, checked with the user's GitHub grant when the publisher is created, and refuses the request with `403 FORBIDDEN` when the user is not a member or the check cannot be made. A publisher created with a `github_org` that passed this check is created with `verified: true` (§11). A publisher created without one names no organisation and is not verified. Publisher list and detail (§4.7) carry `github_org`. A name is reserved forever once a version is published under it; a yank does not free it. A publisher that hosts its own registry can publish under its slug here to hold it.
-
-**Unlisted nodes.** A publisher can mark a node unlisted on the website's manage page. An unlisted node is left out of the node list, search, tags, statistics and activity, and its detail, version manifest, resolve, list of versions and comparison of versions answer as unknown, for everyone but the publisher's members. Its manifest download stays reachable by its exact URL. This API has no field for it.
 
 **Badges.** The `verified` and `enterprise` tiers (§11) are badges. The `certified` UI badge value ([`reference.md`](./reference.md)) is reserved for the operator.
 

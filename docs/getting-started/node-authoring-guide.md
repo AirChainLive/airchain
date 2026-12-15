@@ -1309,6 +1309,11 @@ everyone, an admin of the publisher sets `visibility` to `public` with
 `PATCH /v1/publishers/<publisher>`
 ([`registry-api.md` §5.6](../spec/registry-api.md#56-update-a-publisher)).
 
+A public publisher can keep single nodes private. `airchain publish
+--private` creates the node private with its first version, and
+`PATCH /v1/nodes/<publisher>/<name>` with `visibility` changes it later
+([`registry-api.md` §2.1](../spec/registry-api.md#21-visibility)).
+
 #### Requesting verified status
 
 1. Sign in to the registry as an admin of the publisher.

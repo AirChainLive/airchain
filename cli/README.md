@@ -410,6 +410,11 @@ Publisher and name default to `metadata.publisher` /
 The `X-Airchain-Schema-Version` header is `0.1`, the only version the
 draft spec defines.
 
+`--private` creates it private with its first version, in a publisher
+that is public: outsiders get a `404` for its page, manifest and image
+(registry-api.md §2.1). On a later version of a public one the registry
+refuses the flag, and nothing is published.
+
 ```sh
 $ airchain publish ./r128-meter.manifest.airchain.yaml
 publishing acme/r128-meter@0.1.1 to https://registry.example ...
