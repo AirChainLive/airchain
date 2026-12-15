@@ -66,8 +66,8 @@ type Finding struct {
 // threshold documented in registry-api §10.1.
 const minDescriptionLen = 80
 
-// Min Levenshtein distance between displayName and name to consider the
-// pair non-trivial. Threshold documented in §10.1.
+// Min Levenshtein distance between displayName and name for the pair to
+// count as different. Threshold documented in §10.2.
 const minDisplayNameEdits = 3
 
 // imageTagSemverPattern matches the tag portion (after ':') we accept
@@ -220,12 +220,12 @@ func checkDisplayName(m any, noun string) []Finding {
 			Message:  msg,
 		}}
 	}
-	if normalizeName(dn) == normalizeName(name) && name != "" {
+	if strings.TrimSpace(dn) == name {
 		return []Finding{{
 			Code:     "displayName_trivial",
 			Severity: SeverityError,
 			Path:     dnPath,
-			Message:  fmt.Sprintf("displayName %q is identical to metadata.name %q (case/format-insensitive); use a human-readable label", dn, name),
+			Message:  fmt.Sprintf("displayName %q is metadata.name itself; use a human-readable %s label", dn, noun),
 		}}
 	}
 	if publisher != "" && normalizeName(dn) == normalizeName(publisher) {
@@ -240,13 +240,11 @@ func checkDisplayName(m any, noun string) []Finding {
 		dist := levenshtein(normalizeName(dn), normalizeName(name))
 		if dist < minDisplayNameEdits {
 			return []Finding{{
-				Code:     "displayName_trivial",
-				Severity: SeverityError,
+				Code:     "displayName_matches_name",
+				Severity: SeverityWarning,
 				Path:     dnPath,
-				Message: fmt.Sprintf("displayName %q is too close to metadata.name %q (%d edits, required ≥ %d)",
-					dn, name, dist, minDisplayNameEdits),
-				Actual:   dist,
-				Required: minDisplayNameEdits,
+				Message: fmt.Sprintf("displayName %q says no more than metadata.name %q — recommended to add what the %s does",
+					dn, name, noun),
 			}}
 		}
 	}
@@ -256,10 +254,10 @@ func checkDisplayName(m any, noun string) []Finding {
 func checkLicense(m any) []Finding {
 	lic, ok := get(m, "metadata", "license")
 	if !ok || lic == nil {
-		// An undeclared posture is locked, so an author
-		// who leaves this out is publishing a node nobody can pull
-		// anonymously; say so rather than just "required".
-		msg := "metadata.license is required; declare {kind: free|commercial}. An absent or unspecified posture is locked (treated as commercial) by registries and by airchain pull"
+		// An undeclared posture reads as unspecified, so an author who
+		// leaves this out shows people a node that looks commercial;
+		// say so rather than just "required".
+		msg := "metadata.license is required; declare {kind: free|commercial}. An absent or unspecified posture is shown as unspecified and treated as commercial"
 		return []Finding{{
 			Code:     "license_not_set",
 			Severity: SeverityError,
@@ -270,8 +268,8 @@ func checkLicense(m any) []Finding {
 	switch v := lic.(type) {
 	case string:
 		// SPDX string form. Counts as set, but warn: only the object
-		// form lets a registry gate acquisition.
-		msg := fmt.Sprintf("metadata.license is the SPDX-string form (%q); declare the object form {kind: free|commercial} and keep the SPDX identifier in summary so registries can gate acquisition", v)
+		// form says who may use the node.
+		msg := fmt.Sprintf("metadata.license is the SPDX-string form (%q); declare the object form {kind: free|commercial} and keep the SPDX identifier in summary, so people can see who may use the node", v)
 		return []Finding{{
 			Code:     "license_string_form",
 			Severity: SeverityWarning,

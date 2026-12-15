@@ -735,10 +735,11 @@ edge the expansion produces.
     `spec.secrets[]` entry whose `usedBy` lists it. A `license.secretRef`
     names an entry of `spec.secrets[]`. A `byol` node inside a sub-chain
     instance takes its secret from that instance's `licenses[]` entry
-    for its product (rule 20). A pull entitlement for a commercial node
-    and a `dsl` lease need nothing in the file: where a platform keeps a
-    registry credential is in [`registry-api.md`](./registry-api.md),
-    and leases are in [`licensing-profile.md`](./licensing-profile.md).
+    for its product (rule 20). An image whose download needs a
+    credential and a `dsl` lease need nothing in the file: where a
+    platform keeps a registry credential is in
+    [`registry-api.md`](./registry-api.md) §12.2, and leases are in
+    [`licensing-profile.md`](./licensing-profile.md).
 11. **ST2022-7 capability.** For every node instance or sub-chain
     instance with `fabric: red | blue` or `redundancy_mode: st2022-7`,
     the runtime MUST advertise `runtime.dataplane.st2022-7 = true`
@@ -1303,7 +1304,8 @@ A licence belongs to a media function. What it takes to run a sub-chain
 or an airchain is the licences of the nodes it runs, each carried by
 that node's manifest (`node-manifest.md` section 9). The registry lists,
 for each published sub-chain version and each published airchain
-version, the products in its expansion that need an entitlement, as
+version, the products in its expansion that need a run-time
+entitlement or an agreement with their publisher, as
 `required_entitlements` ([`registry-api.md`](./registry-api.md) §5.7),
 so an operator knows which vendors to license before deploying.
 
@@ -1328,7 +1330,7 @@ What the chain file names for a node inside an instance:
   so a nested instance inherits its parent's pins. The product ref is
   already visible on expansion, so the pin reveals nothing the operator
   cannot see, and it survives the author renaming inner nodes.
-- **Pull entitlement or `dsl` lease.** Nothing (rule 10).
+- **Registry credential or `dsl` lease.** Nothing (rule 10).
 
 Every node of one product in one instance shares one entitlement. A
 file that needs two copies of a product under different entitlements

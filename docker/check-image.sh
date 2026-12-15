@@ -3,8 +3,9 @@
 # SPDX-License-Identifier: Apache-2.0
 #
 # Checks one reference node image: the licence material under
-# /usr/share/licenses, the copyright file of every Debian package, and that
-# the image's programs start.
+# /usr/share/licenses, the copyright file of every Debian package, that
+# libnvnmos.so loads Avahi as a shared library and holds none of its code,
+# and that the image's programs start.
 #
 #   docker/check-image.sh airchain-test-pattern:dev test-pattern
 #
@@ -95,6 +96,14 @@ check "the LGPL and GPL section covers Avahi and GLib" "
     sed -n '/^== Components under the LGPL or the GPL/,\$p' $INDEX > /tmp/gpl
     grep -q '^avahi ' /tmp/gpl && grep -q '^glib ' /tmp/gpl"
 
+check "the index names Avahi's own libraries as the files of Avahi, and not libnvnmos" "
+    files=\$(sed -n '/^avahi /,/^ *Linked:/p' $INDEX | sed -n '/^ *In:/,/^ *Linked:/p' | sed '\$d')
+    for name in libdns_sd.so.1 libavahi-client.so.3 libavahi-common.so.3; do
+        file=\$(printf '%s\n' \"\$files\" | grep -o \"/[^ ,]*/\$name\") && test -s \"\$file\" ||
+            { echo \"\$name: not named, or not in the image\"; exit 1; }
+    done
+    ! printf '%s\n' \"\$files\" | grep libnvnmos"
+
 for file in '/usr/lib/libmxl.so*' /usr/bin/mxl-info /usr/lib/gstreamer-1.0/libgstmxl.so \
     '/usr/lib/libnvnmos.so*' /usr/local/bin/nvnmosd /usr/lib/gstreamer-1.0/libgstnmos.so \
     /usr/local/bin/settings-wrapper; do
@@ -110,10 +119,12 @@ check "every Debian package has /usr/share/doc/<package>/copyright" "
     done)
     [ -z \"\$missing\" ] || { echo \"no copyright file: \$missing\"; exit 1; }"
 
-# The packages the Dockerfile installs, and the libraries of x264 and libav.
+# The packages the Dockerfile installs, and the libraries of x264, libav and
+# Avahi.
 packages="gstreamer1.0-tools gstreamer1.0-plugins-base gstreamer1.0-plugins-good"
 packages="$packages gstreamer1.0-plugins-bad gstreamer1.0-plugins-ugly gstreamer1.0-libav"
 packages="$packages dumb-init libx264-[0-9]* libavcodec[0-9]* libavformat[0-9]*"
+packages="$packages libavahi-compat-libdnssd1 libavahi-client3 libavahi-common3"
 case $target in file-loop | file-playlist) packages="$packages python3 python3-gi" ;; esac
 set -f # the patterns are for dpkg-query, not for the shell
 for package in $packages; do
@@ -124,6 +135,28 @@ for package in $packages; do
         for name in \$found; do test -s /usr/share/doc/\$name/copyright || exit 1; done"
 done
 set +f
+
+# --- Avahi -------------------------------------------------------------
+
+check "libnvnmos.so loads Avahi's shared libraries, with every symbol resolved" "
+    libraries=\$(ldd -r /usr/lib/libnvnmos.so 2>&1) || { echo \"\$libraries\"; exit 1; }
+    ! printf '%s\n' \"\$libraries\" | grep -E 'not found|undefined symbol' || exit 1
+    for name in libdns_sd.so.1 libavahi-client.so.3 libavahi-common.so.3; do
+        printf '%s\n' \"\$libraries\" | grep -q \"\$name => /\" || { echo \"not loaded: \$name\"; exit 1; }
+    done"
+
+# Avahi's functions start with avahi_, and its client code names the D-Bus
+# interfaces org.freedesktop.Avahi.*. The pattern has to match Avahi's own
+# library, or it would prove nothing about the other files.
+avahi_code='avahi_[a-z]|org[.]freedesktop[.]Avahi'
+check "no Avahi object code in libnvnmos.so or another file of the airchain build" "
+    grep -qaE '$avahi_code' /usr/lib/*/libavahi-client.so.3 || { echo 'no match in Avahi itself'; exit 1; }
+    for file in /usr/lib/libnvnmos.so /usr/lib/libmxl.so /usr/lib/gstreamer-1.0/libgstnmos.so \
+        /usr/lib/gstreamer-1.0/libgstmxl.so /usr/local/bin/nvnmosd /usr/bin/mxl-info \
+        /usr/local/bin/settings-wrapper; do
+        test -s \$file || { echo \"missing: \$file\"; exit 1; }
+        ! grep -qaE '$avahi_code' \$file || { echo \"Avahi code in \$file\"; exit 1; }
+    done"
 
 # --- Programs ----------------------------------------------------------
 

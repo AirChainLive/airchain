@@ -6,9 +6,8 @@ documents they hold. It works against any registry that implements
 
 This is the CLI for the unreleased Draft 0.1 spec. It has two offline
 commands (`validate`, `inspect`), four registry commands (`search`,
-`pull`, `login`, `publish`), a `license` family (`accept`, `list`,
-`revoke`, `verify`) for the licence tokens that `pull` uses, and
-`preview`, which shows a live MXL flow in a window. The wire contract
+`pull`, `login`, `publish`) and `preview`, which shows a live MXL flow
+in a window. The wire contract
 of the registry commands is
 [`docs/spec/registry-api.md`](../docs/spec/registry-api.md).
 
@@ -113,14 +112,15 @@ with `--quality`.
 
 | `kind` | Errors | Warnings |
 |---|---|---|
-| `Node` | `description_too_short`, `displayName_trivial`, `license_not_set`, `commercial_license_no_contact`, `image_ref_mutable_tag`, `health_no_endpoints` | `no_examples`, `no_homepage_url`, `no_tags`, `no_long_description`, `no_health_block`, `license_string_form` |
-| `Subchain` | `description_too_short`, `displayName_trivial` | `no_homepage_url`, `no_tags`, `no_long_description`, `subchain_unpinned_ref` |
+| `Node` | `description_too_short`, `displayName_trivial`, `license_not_set`, `commercial_license_no_contact`, `image_ref_mutable_tag`, `health_no_endpoints` | `no_examples`, `no_homepage_url`, `no_tags`, `no_long_description`, `displayName_matches_name`, `no_health_block`, `license_string_form` |
+| `Subchain` | `description_too_short`, `displayName_trivial` | `no_homepage_url`, `no_tags`, `no_long_description`, `displayName_matches_name`, `subchain_unpinned_ref` |
 | `Airchain` | `description_too_short` | `no_homepage_url`, `no_tags`, `airchain_unpinned_ref` |
 
 A sub-chain is not a container and has no licence posture, health or
 examples of its own, so the gates on the licence, images, health and
-`examples` do not apply to it. `displayName_trivial` and
-`no_long_description` read its `spec.ui`. An airchain has none of those
+`examples` do not apply to it. `displayName_trivial`,
+`displayName_matches_name` and `no_long_description` read its `spec.ui`.
+An airchain has none of those
 and no `spec.ui` either: its gates read `metadata` and its refs. A
 licence belongs to a media function, so the three licence gates read a
 node manifest only.
@@ -312,61 +312,49 @@ checked against the fetched document, with or without `--no-validate`:
 and `kind` must be the document's kind. An exact version is fetched
 without a resolve, so neither check runs for it.
 
-**Licence enforcement** (a node manifest's `metadata.license.kind`):
+Pull sends the token that `airchain login` stored for the registry, when
+there is one. A private document answers `404` to everyone but the
+publisher's members and the people the publisher gave access
+(registry-api.md §2.1).
 
-| Kind | Behaviour |
+**Licence label.** Pull prints a node manifest's `metadata.license.kind`
+on stderr. It is a label, and never stops a pull:
+
+| Kind | What pull prints |
 |---|---|
-| `free` | pulled without prompts; prints "License: Free" |
-| `commercial` | requires `--license-token <token>` (one-shot, not stored) **or** a stored licence that covers `(publisher, name)` via `airchain license accept`. Hard error otherwise, and the error gives the publisher contact from `metadata.license.contact`. |
-| `unspecified` | **locked**: treated exactly like `commercial`, so a token is required. An undeclared posture never leaks a commercial node. |
-| absent | **locked** as well: a missing `metadata.license` is read as `unspecified`. `--strict-license` has no effect here (it only escalates an unknown `kind` to a hard error). |
-| SPDX string | treated as free: open-source identifiers don't gate. |
-
-A licence belongs to a media function. A sub-chain document and an
-airchain file carry none, and pull applies no licence check to one and
-prints no licence line. Each node the document names carries its own
-licence, and pull checks none of them. Pull reads no image and no
-run-time entitlement.
-
-When a licence token is in play, pull also sends it as
-`Authorization: Bearer` on the resolve and the fetch, so a registry
-serves a private publisher's document to the token's holder.
-
-### `airchain license accept <token>`
-
-Verifies the plaintext token via `POST /api/v1/license/verify` and persists it
-to `~/.config/airchain/licenses.toml` (mode 0600). Also mirrors the token into
-`~/.docker/config.json` for the registry hostname so subsequent `docker pull`
-and `docker compose` image pulls work against a registry that serves the
-OCI proxy.
+| `free` | `License: Free`, with the summary and the terms. |
+| `commercial` | `License: Commercial`, with the summary and the terms, that use needs an agreement with the publisher, and the publisher's contact from `metadata.license.contact`. |
+| `unspecified`, or no `metadata.license` | `License: Unspecified`, that the node is to be treated as commercial, and the contact. |
+| SPDX string | As `unspecified`, with the source licence named: an SPDX identifier says nothing about who may use the node. |
 
 ```sh
-$ airchain license accept airchain_lic_xxxxxxxxxxxxxxxxxxxx
-Stored license: scope=publisher publisher=acme expires=2027-04-26
-You can now `airchain pull acme/<name>` for nodes covered by this license.
+$ airchain pull acme/transcription@1.0.0 -o ./transcription.yaml
+fetched acme/transcription@1.0.0 (kind=Node, schema=0.1, 4210 bytes)
+License: Commercial — Per-channel licence for live transcription. (terms https://acme.example/terms)
+  use needs an agreement with the publisher
+  contact: sales@acme.example
+wrote ./transcription.yaml
 ```
 
-Path resolution: `$AIRCHAIN_LICENSES` → `$XDG_CONFIG_HOME/airchain/`
-→ `~/.config/airchain/licenses.toml`.
+A licence belongs to a media function. A sub-chain document and an
+airchain file carry none, and pull prints no label for one. Each node the
+document names carries its own licence.
 
-### `airchain license list`
+Pull fetches the manifest and not the image. A container engine pulls the
+image, with the same token:
 
-Pretty-prints stored licences. Pass `--remote` to also fetch
-`/api/v1/me/licenses` (requires `airchain login`); `--json` emits
-`{local: [...], remote: [...]}` for scripting.
+```sh
+$ docker login registry.example
+Username: alice
+Password: <a token with the read scope>
+$ docker pull registry.example/acme/transcription:1.0.0
+```
 
-### `airchain license revoke <prefix>`
-
-Removes the matching licence from the local store and clears the matching
-`~/.docker/config.json` entry when no other licences remain for that
-registry. **Local only**: the token remains valid on the server until the
-publisher revokes it on the registry.
-
-### `airchain license verify <token>`
-
-One-shot verification. Doesn't store anything. Pass `--node <publisher>/<name>`
-to scope-check the token against a specific ref, and `--json` for the
-raw response.
+The registry ignores the username. An image whose `downloads` is
+`public`, of a node anyone can see, needs no login (registry-api.md
+§12.1). A server, for example a Kubernetes cluster with an image-pull
+secret, uses a `read` token that its owner created in their own account
+(registry-api.md §12.2).
 
 ### `airchain login [--registry <url>]`
 
@@ -375,14 +363,19 @@ Saves a Personal Access Token (PAT) for the configured registry into
 host. Validates the token via `/api/v1/me` per spec §6 unless
 `--no-validate` is passed. The token is read from stdin, or from
 `--token`. Create the token on the registry first; how
-you sign in to a registry's pages is that registry's choice.
+you sign in to a registry's pages is that registry's choice. A token with
+the `read` scope is enough to search and pull; publishing needs
+`publish:write` (registry-api.md §3.2).
 
 ```sh
 $ airchain login --registry https://registry.example
 Personal access token for registry.example: <pasted>
-✓ token validated on registry.example
+✓ authenticated as alice on registry.example
 saved credentials to /Users/alice/.config/airchain/credentials.toml (mode 0600)
 ```
+
+The name is `github_login` in the response. For a registry whose
+response has none, the line is `✓ token validated on <host>`.
 
 Path resolution: `$AIRCHAIN_CREDENTIALS` → `$XDG_CONFIG_HOME/airchain/`
 → `~/.config/airchain/credentials.toml`.
@@ -406,6 +399,11 @@ Publisher and name default to `metadata.publisher` /
 `metadata.name` in the document; override with `--publisher` / `--node`.
 The `X-Airchain-Schema-Version` header is `0.1`, the only version the
 draft spec defines.
+
+`--private` creates it private with its first version, in a publisher
+that is public: outsiders get a `404` for its page, manifest and image
+(registry-api.md §2.1). On a later version of a public one the registry
+refuses the flag, and nothing is published.
 
 ```sh
 $ airchain publish ./r128-meter.manifest.airchain.yaml
@@ -466,6 +464,19 @@ error: airchain file lacks metadata a registry requires on a published airchain;
 
 The CLI computes the manifest digest of the file it sent and warns when
 the registry's `manifest_digest` differs.
+
+A new publisher is `private`: a document published under it is visible to
+the publisher's members and to the people it gave access, and
+answers `404` to everyone else. The CLI has no command for this setting.
+An admin of the publisher makes it public through the registry API
+(registry-api.md §5.6), with a token that has the `org:admin` scope:
+
+```sh
+$ curl -X PATCH https://registry.example/api/v1/publishers/acme \
+    -H "Authorization: Bearer $PAT" \
+    -H "Content-Type: application/json" \
+    -d '{"visibility": "public"}'
+```
 
 A registry refuses a `commercial` node from a publisher that is not
 verified (registry-api.md §11). On `409 Conflict` (version collision)
@@ -541,8 +552,6 @@ cli/
   internal/manifestdigest/      # canonical form and manifest digest
   internal/registry/            # HTTP client for the registry API
   internal/credentials/         # ~/.config/airchain/credentials.toml store
-  internal/licenses/            # ~/.config/airchain/licenses.toml store
-  internal/dockerauth/          # ~/.docker/config.json writeback
   testdata/                     # valid, invalid and conformance fixtures
   Makefile
   README.md

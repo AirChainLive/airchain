@@ -34,6 +34,9 @@ registry's pages is the registry's choice), then:
   $ airchain login --registry https://registry.example
   Personal access token: <pasted>
 
+A token with the read scope is enough to search and pull. Publishing
+needs publish:write.
+
 Without --registry the CLI uses its configured default registry.
 The token is read from stdin when not piped via --token. The file is
 keyed by the registry hostname so you can be logged into several
@@ -83,8 +86,8 @@ Path resolution:
 				if err != nil {
 					return NewExit(1, "validate token: %s", err.Error())
 				}
-				if me.Username != "" {
-					fmt.Fprintf(out, "✓ authenticated as %s on %s\n", me.Username, client.Host())
+				if me.GitHubLogin != "" {
+					fmt.Fprintf(out, "✓ authenticated as %s on %s\n", me.GitHubLogin, client.Host())
 				} else {
 					fmt.Fprintf(out, "✓ token validated on %s\n", client.Host())
 				}

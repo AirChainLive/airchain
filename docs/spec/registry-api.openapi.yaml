@@ -36,12 +36,10 @@ tags:
     description: Publishing, yanking and deleting versions (registry-api.md §5).
   - name: publishers
     description: Publishers, members, tiers and verification (registry-api.md §5.4 to §5.6, §11).
-  - name: licences
-    description: Licence tokens (registry-api.md §11.6).
   - name: self
     description: The authenticated user (registry-api.md §3.2, §6).
   - name: operator
-    description: Requests of the registry operator (registry-api.md §11.5, §13.5).
+    description: Requests of the registry operator (registry-api.md §11.5, §13.4). They take a token of an operator account with any scope but `read` (§3.2).
   - name: tools
     description: Validation, comparison, health and the service description (registry-api.md §17).
   - name: oci
@@ -57,7 +55,6 @@ paths:
         - {}
         - sessionCookie: []
         - patAuth: []
-        - licenceToken: []
       parameters:
         - name: q
           in: query
@@ -119,7 +116,6 @@ paths:
         - {}
         - sessionCookie: []
         - patAuth: []
-        - licenceToken: []
       responses:
         "200":
           description: The node, with its versions. A deleted version is not listed.
@@ -133,7 +129,7 @@ paths:
       tags: [publishing]
       operationId: updateNodeMetadata
       summary: Update node metadata (registry-api.md §5.2).
-      description: A partial JSON merge. Manifest content stays immutable per version.
+      description: A partial JSON merge. Manifest content stays immutable per version. `visibility` and `downloads` change here (registry-api.md §2.1).
       security:
         - sessionCookie: []
         - patAuth: ["publish:write"]
@@ -168,7 +164,6 @@ paths:
         - {}
         - sessionCookie: []
         - patAuth: []
-        - licenceToken: []
       responses:
         "200":
           description: The full manifest as JSON.
@@ -264,7 +259,6 @@ paths:
         - {}
         - sessionCookie: []
         - patAuth: []
-        - licenceToken: []
       parameters:
         - $ref: "#/components/parameters/IfNoneMatch"
       responses:
@@ -288,7 +282,6 @@ paths:
         - {}
         - sessionCookie: []
         - patAuth: []
-        - licenceToken: []
       parameters:
         - $ref: "#/components/parameters/IfNoneMatch"
       responses:
@@ -315,9 +308,11 @@ paths:
       tags: [discovery]
       operationId: listVersions
       summary: Versions of a node (registry-api.md §4.9).
-      description: Highest version first. Yanked versions are listed; deleted versions are not. Public publishers only.
+      description: Highest version first. Yanked versions are listed; deleted versions are not.
       security:
         - {}
+        - sessionCookie: []
+        - patAuth: []
       parameters:
         - name: limit
           in: query
@@ -366,6 +361,13 @@ paths:
           schema:
             type: string
             const: "0.1"
+        - name: visibility
+          in: query
+          description: |
+            The visibility of the node the first version creates. `public`
+            when absent. On a later version, a value that is not the
+            node's is refused with 409 `VISIBILITY_MISMATCH`.
+          schema: { $ref: "#/components/schemas/Visibility" }
       requestBody:
         required: true
         content:
@@ -392,7 +394,8 @@ paths:
             The version already exists or was deleted, or is not greater
             than the highest published (`CONFLICT`). With the detail code
             `KIND_MISMATCH`, the document's `kind` is not the name's kind
-            (registry-api.md §5.7).
+            (registry-api.md §5.7). With `VISIBILITY_MISMATCH`, the
+            `visibility` sent is not the node's (§5.1).
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
@@ -422,7 +425,6 @@ paths:
         - {}
         - sessionCookie: []
         - patAuth: []
-        - licenceToken: []
       responses:
         "200":
           description: The full manifest as JSON.
@@ -452,7 +454,6 @@ paths:
         - {}
         - sessionCookie: []
         - patAuth: []
-        - licenceToken: []
       parameters:
         - $ref: "#/components/parameters/IfNoneMatch"
       responses:
@@ -498,9 +499,10 @@ paths:
       tags: [tools]
       operationId: diffVersions
       summary: Compare two versions of one node (registry-api.md §17.2).
-      description: Public publishers only.
       security:
         - {}
+        - sessionCookie: []
+        - patAuth: []
       parameters:
         - name: left
           in: query
@@ -534,7 +536,6 @@ paths:
         - {}
         - sessionCookie: []
         - patAuth: []
-        - licenceToken: []
       parameters:
         - name: ref
           in: query
@@ -827,7 +828,7 @@ paths:
       tags: [publishers]
       operationId: createPublisher
       summary: Create a publisher (registry-api.md §5.4).
-      description: Takes a session; a PAT is refused. The creating user becomes the publisher's `owner`.
+      description: Takes a session; a PAT is refused. The creating user becomes the publisher's `owner`. The publisher is created `private` (registry-api.md §2.1).
       security:
         - sessionCookie: []
       requestBody:
@@ -859,7 +860,6 @@ paths:
         - {}
         - sessionCookie: []
         - patAuth: []
-        - licenceToken: []
       responses:
         "200":
           description: The publisher.
@@ -1125,137 +1125,6 @@ paths:
         "429": { $ref: "#/components/responses/RateLimited" }
         default: { $ref: "#/components/responses/Error" }
 
-  /api/v1/publishers/{publisher}/licenses:
-    parameters:
-      - $ref: "#/components/parameters/Publisher"
-    get:
-      tags: [licences]
-      operationId: listLicenceTokens
-      summary: List a publisher's licence tokens (registry-api.md §11.6).
-      description: Newest first. Plaintext is never returned.
-      security:
-        - sessionCookie: []
-        - patAuth: ["org:admin"]
-      parameters:
-        - name: status
-          in: query
-          schema:
-            type: string
-            enum: [active, revoked, expired, all]
-            default: active
-        - $ref: "#/components/parameters/Cursor"
-        - $ref: "#/components/parameters/PerPage"
-      responses:
-        "200":
-          description: A page of licence tokens.
-          headers:
-            Link: { $ref: "#/components/headers/NextLink" }
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/LicenceTokenList" }
-        "400": { $ref: "#/components/responses/MalformedRequest" }
-        "401": { $ref: "#/components/responses/Unauthorized" }
-        "403": { $ref: "#/components/responses/Forbidden" }
-        "404": { $ref: "#/components/responses/NotFound" }
-        "429": { $ref: "#/components/responses/RateLimited" }
-        default: { $ref: "#/components/responses/Error" }
-    post:
-      tags: [licences]
-      operationId: mintLicenceToken
-      summary: Mint a licence token (registry-api.md §11.6).
-      description: The plaintext token is in this response and no other. A `catalog` token also needs a registry operator.
-      security:
-        - sessionCookie: []
-        - patAuth: ["org:admin"]
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: { $ref: "#/components/schemas/LicenceTokenInput" }
-      responses:
-        "201":
-          description: The token, with its plaintext.
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/MintedLicenceToken" }
-        "400": { $ref: "#/components/responses/MalformedRequest" }
-        "401": { $ref: "#/components/responses/Unauthorized" }
-        "403": { $ref: "#/components/responses/Forbidden" }
-        "404": { $ref: "#/components/responses/NotFound" }
-        "429": { $ref: "#/components/responses/RateLimited" }
-        default: { $ref: "#/components/responses/Error" }
-
-  /api/v1/publishers/{publisher}/licenses/{id}:
-    parameters:
-      - $ref: "#/components/parameters/Publisher"
-      - name: id
-        in: path
-        required: true
-        description: The licence token's `id`.
-        schema: { type: string }
-    delete:
-      tags: [licences]
-      operationId: revokeLicenceToken
-      summary: Revoke a licence token (registry-api.md §11.6).
-      security:
-        - sessionCookie: []
-        - patAuth: ["org:admin"]
-      requestBody:
-        required: false
-        content:
-          application/json:
-            schema:
-              type: object
-              properties:
-                reason: { type: string }
-      responses:
-        "204":
-          description: The token is revoked.
-        "401": { $ref: "#/components/responses/Unauthorized" }
-        "403": { $ref: "#/components/responses/Forbidden" }
-        "404": { $ref: "#/components/responses/NotFound" }
-        "429": { $ref: "#/components/responses/RateLimited" }
-        default: { $ref: "#/components/responses/Error" }
-
-  /api/v1/license/verify:
-    post:
-      tags: [licences]
-      operationId: verifyLicenceToken
-      summary: Verify a licence token (registry-api.md §11.6).
-      description: |
-        Anonymous. The token comes from the `Authorization` header or
-        from `token` in the body; the header wins.
-      security:
-        - {}
-        - licenceToken: []
-      requestBody:
-        required: false
-        content:
-          application/json:
-            schema:
-              type: object
-              properties:
-                token:
-                  type: string
-                  description: The licence token plaintext, when no `Authorization` header carries it.
-                node_ref:
-                  type: string
-                  description: "`<publisher>/<name>`. Asks whether the token covers this node."
-      responses:
-        "200":
-          description: The token is valid, and covers `node_ref` when one was given.
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/LicenceVerification" }
-        "400": { $ref: "#/components/responses/MalformedRequest" }
-        "401":
-          description: "`LICENSE_INVALID`, `LICENSE_REVOKED`, `LICENSE_EXPIRED` or `LICENSE_SCOPE_MISMATCH`. The error object also carries `valid: false`."
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/Error" }
-        "429": { $ref: "#/components/responses/RateLimited" }
-        default: { $ref: "#/components/responses/Error" }
-
   /api/v1/me:
     get:
       tags: [self]
@@ -1378,37 +1247,6 @@ paths:
         "429": { $ref: "#/components/responses/RateLimited" }
         default: { $ref: "#/components/responses/Error" }
 
-  /api/v1/me/licenses:
-    get:
-      tags: [licences]
-      operationId: listMyLicenceTokens
-      summary: The licence tokens issued to the user (registry-api.md §11.6).
-      description: Takes a session; a PAT is refused. Matched by user and by email address.
-      security:
-        - sessionCookie: []
-      parameters:
-        - name: status
-          in: query
-          schema:
-            type: string
-            enum: [all, active, revoked, expired]
-            default: all
-        - $ref: "#/components/parameters/Cursor"
-        - $ref: "#/components/parameters/PerPage"
-      responses:
-        "200":
-          description: A page of licence tokens, without their plaintext.
-          headers:
-            Link: { $ref: "#/components/headers/NextLink" }
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/MyLicenceTokenList" }
-        "400": { $ref: "#/components/responses/MalformedRequest" }
-        "401": { $ref: "#/components/responses/Unauthorized" }
-        "403": { $ref: "#/components/responses/Forbidden" }
-        "429": { $ref: "#/components/responses/RateLimited" }
-        default: { $ref: "#/components/responses/Error" }
-
   /api/v1/admin/verification-requests:
     get:
       tags: [operator]
@@ -1518,7 +1356,7 @@ paths:
     get:
       tags: [operator]
       operationId: readPublisherAuditLog
-      summary: Read `publisher_audit_log`, registry operator only (registry-api.md §13.5).
+      summary: Read `publisher_audit_log`, registry operator only (registry-api.md §13.4).
       security:
         - sessionCookie: []
         - patAuth: []
@@ -1542,48 +1380,11 @@ paths:
         "429": { $ref: "#/components/responses/RateLimited" }
         default: { $ref: "#/components/responses/Error" }
 
-  /api/v1/admin/audit/license:
-    get:
-      tags: [operator]
-      operationId: readLicenceAuditLog
-      summary: Read `license_audit_log`, registry operator only (registry-api.md §13.5).
-      security:
-        - sessionCookie: []
-        - patAuth: []
-      parameters:
-        - name: token_id
-          in: query
-          description: One licence token's rows.
-          schema: { type: string }
-        - $ref: "#/components/parameters/AuditPublisher"
-        - $ref: "#/components/parameters/AuditEvent"
-        - name: outcome
-          in: query
-          schema:
-            type: string
-            enum: [ok, denied_revoked, denied_expired, denied_scope_mismatch, denied_invalid]
-        - $ref: "#/components/parameters/AuditSince"
-        - $ref: "#/components/parameters/AuditUntil"
-        - $ref: "#/components/parameters/Cursor"
-        - $ref: "#/components/parameters/AuditPerPage"
-      responses:
-        "200":
-          description: A page of rows, newest first. A token's hash is never returned.
-          headers:
-            Link: { $ref: "#/components/headers/NextLink" }
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/AuditPage" }
-        "400": { $ref: "#/components/responses/MalformedRequest" }
-        "404": { $ref: "#/components/responses/NotAnOperator" }
-        "429": { $ref: "#/components/responses/RateLimited" }
-        default: { $ref: "#/components/responses/Error" }
-
   /api/v1/admin/audit/publish:
     get:
       tags: [operator]
       operationId: readPublishAuditLog
-      summary: Read `publish_audit_log`, registry operator only (registry-api.md §13.5).
+      summary: Read `publish_audit_log`, registry operator only (registry-api.md §13.4).
       security:
         - sessionCookie: []
         - patAuth: []
@@ -1630,10 +1431,8 @@ paths:
       tags: [oci]
       operationId: ociPing
       summary: OCI API ping (registry-api.md §12.1).
-      description: Answers 200 to a request that carries a valid licence token or a valid personal access token, and 401 with the challenge to any other.
+      description: Answers 200 to a request that carries a valid personal access token, and 401 with the challenge to any other.
       security:
-        - licenceBasic: []
-        - licenceToken: []
         - patBasic: []
         - patAuth: []
       responses:
@@ -1656,8 +1455,6 @@ paths:
       summary: Image manifest existence (registry-api.md §12.1).
       security:
         - {}
-        - licenceBasic: []
-        - licenceToken: []
         - patBasic: []
         - patAuth: []
       responses:
@@ -1670,11 +1467,19 @@ paths:
       tags: [oci]
       operationId: ociGetManifest
       summary: Fetch an image manifest (registry-api.md §12.1).
-      description: A free node allows anonymous pulls. A commercial or unspecified node needs a valid in-scope licence token. A member of the publisher reads its images with a personal access token of any scope, whatever their licence. An image of a private publisher answers `404 NAME_UNKNOWN` to anyone who cannot see the publisher, exactly as an unknown name does.
+      description: |
+        A node that anyone can see and whose `downloads` is `public`
+        allows anonymous pulls. Every other image needs a personal access
+        token, of any scope. Without valid credentials, every name that
+        does not allow anonymous pulls answers `401` with the same
+        challenge, whether it is restricted, private, unknown or not
+        published. With them, a member of the publisher and a person the
+        publisher gave access to the node can pull; a caller who can see
+        the node but not download it gets `403 DENIED`, and a caller who
+        cannot see it gets `404 NAME_UNKNOWN`, exactly as for an unknown
+        name.
       security:
         - {}
-        - licenceBasic: []
-        - licenceToken: []
         - patBasic: []
         - patAuth: []
       responses:
@@ -1735,8 +1540,6 @@ paths:
       summary: Blob existence (registry-api.md §12.1).
       security:
         - {}
-        - licenceBasic: []
-        - licenceToken: []
         - patBasic: []
         - patAuth: []
       responses:
@@ -1751,8 +1554,6 @@ paths:
       summary: Fetch a blob, streamed (registry-api.md §12.1).
       security:
         - {}
-        - licenceBasic: []
-        - licenceToken: []
         - patBasic: []
         - patAuth: []
       responses:
@@ -1921,30 +1722,18 @@ components:
       description: |
         A personal access token, `airchain_pat_...` (registry-api.md
         §3.2). Where an operation lists a scope, it is the scope a token
-        needs: `publish:read`, `publish:write` or `org:admin`. A scope
-        grants nothing the user's role on the publisher does not.
-    licenceToken:
-      type: http
-      scheme: bearer
-      description: |
-        A licence token, `airchain_lic_...`, sent as a bearer token
-        (registry-api.md §2.1, §11.6, §12.2). On a read it opens a
-        private publisher that minted it. On `/v2` it opens the
-        acquisition gate.
-    licenceBasic:
-      type: http
-      scheme: basic
-      description: |
-        A licence token as the password of a Basic credential, the form
-        container engines send to `/v2` (registry-api.md §12.2). The
-        username is ignored.
+        needs: `publish:read`, `publish:write` or `org:admin`. Where an
+        operation lists none, a token of any scope serves, `read`
+        included, except on the operator's requests. A scope grants
+        nothing that the user's role on the publisher, or the access a
+        publisher gave the user, does not.
     patBasic:
       type: http
       scheme: basic
       description: |
         A personal access token, `airchain_pat_...`, as the password of
         a Basic credential, the form an OCI client sends to `/v2` after
-        the Basic challenge (registry-api.md §12.3). The username is
+        the Basic challenge (registry-api.md §12.2). The username is
         ignored. Where an operation lists a scope, it is the scope the
         token needs, as for `patAuth`.
 
@@ -2067,7 +1856,7 @@ components:
 
   headers:
     ImmutableCacheControl:
-      description: "`public, max-age=86400, immutable`. Manifest content is immutable per version."
+      description: "`public, max-age=86400, immutable`. Manifest content is immutable per version. A response that only the caller's credentials opened is `private, no-store` (registry-api.md §14)."
       schema: { type: string }
     ManifestETag:
       description: The manifest digest, quoted, for example `"sha256:<hex>"`.
@@ -2168,8 +1957,7 @@ components:
       description: |
         No valid credential for this repository (`UNAUTHORIZED`). The
         response carries a `WWW-Authenticate: Basic realm="<registry-host>"`
-        challenge. A licence token is a read-only credential: a push with
-        one answers 401.
+        challenge.
       headers:
         WWW-Authenticate:
           schema: { type: string }
@@ -2177,12 +1965,12 @@ components:
         application/json:
           schema: { $ref: "#/components/schemas/OciErrors" }
     OciDenied:
-      description: The credential is valid and does not allow this (`DENIED`). A push to the name of a sub-chain or an airchain answers it, since neither takes an image (registry-api.md §12.3).
+      description: The credential is valid and does not allow this (`DENIED`). A pull of a node whose `downloads` is `restricted` answers it to a caller who can see the node and has no access to it (registry-api.md §12.1). A push with a token that lacks `publish:write` answers it, and so does a push to the name of a sub-chain or an airchain, since neither takes an image (registry-api.md §12.3).
       content:
         application/json:
           schema: { $ref: "#/components/schemas/OciErrors" }
     OciNotFound:
-      description: "`NAME_UNKNOWN`, `MANIFEST_UNKNOWN`, `BLOB_UNKNOWN` or `BLOB_UPLOAD_UNKNOWN`. `NAME_UNKNOWN` answers a pull of a name under which no media function is published, even when an image was pushed there (registry-api.md §12.3), and a pull of a private publisher's image by a caller who cannot see the publisher (registry-api.md §12.1)."
+      description: "`NAME_UNKNOWN`, `MANIFEST_UNKNOWN`, `BLOB_UNKNOWN` or `BLOB_UPLOAD_UNKNOWN`. `NAME_UNKNOWN` answers a pull with valid credentials of a name under which no media function is published, even when an image was pushed there (registry-api.md §12.3), and of a private publisher's or a private node's image that the caller cannot see (registry-api.md §12.1)."
       content:
         application/json:
           schema: { $ref: "#/components/schemas/OciErrors" }
@@ -2209,10 +1997,7 @@ components:
                 `NOT_FOUND`, `CONFLICT`, `MANIFEST_INVALID`,
                 `QUALITY_GATE_FAILED`, `NODE_NOT_FOUND`,
                 `VERSION_NOT_FOUND`, `VERSION_DELETED`,
-                `MANIFEST_TOO_LARGE`, `RATE_LIMITED`, `INTERNAL_ERROR`,
-                and for licence tokens `LICENSE_INVALID`,
-                `LICENSE_REVOKED`, `LICENSE_EXPIRED` and
-                `LICENSE_SCOPE_MISMATCH`.
+                `MANIFEST_TOO_LARGE`, `RATE_LIMITED` or `INTERNAL_ERROR`.
               examples: [MANIFEST_INVALID]
             message: { type: string }
             details:
@@ -2222,9 +2007,6 @@ components:
             request_id:
               type: [string, "null"]
               description: The `X-Request-ID` of the response.
-            valid:
-              type: boolean
-              description: "`false`, on a failed licence verification only."
     ErrorDetail:
       type: object
       description: One finding. A quality-gate finding carries `code`, and may carry `actual` and `required`.
@@ -2237,7 +2019,8 @@ components:
           type: string
           description: |
             A quality-gate code (registry-api.md §10), or one of
-            `ALREADY_VERIFIED`, `REQUEST_PENDING` and `KIND_MISMATCH`
+            `ALREADY_VERIFIED`, `REQUEST_PENDING`, `KIND_MISMATCH` and
+            `VISIBILITY_MISMATCH`
             (registry-api.md §7).
         actual: {}
         required: {}
@@ -2295,8 +2078,17 @@ components:
       enum: [community, verified, enterprise]
     Visibility:
       type: string
-      description: Who can see a publisher and its nodes (registry-api.md §2.1).
+      description: Who can see a publisher, or one node of it (registry-api.md §2.1). A new publisher is `private`. A new node is `public` unless its first publish asks for `private`.
       enum: [public, private]
+    Downloads:
+      type: string
+      description: Who can download a node's image through the OCI proxy (registry-api.md §2.1, §12.1). `restricted` is the publisher's members and the people it gave access to the node. The first publish sets it from `metadata.license` (§5.1).
+      enum: [public, restricted]
+    DownloadsOrNull:
+      description: Null for a sub-chain and for an airchain, which have no image.
+      oneOf:
+        - $ref: "#/components/schemas/Downloads"
+        - type: "null"
     MemberRole:
       type: string
       description: "`owner` is the role of the user who created the publisher. It carries the rights of `admin`."
@@ -2306,7 +2098,8 @@ components:
       enum: [publisher, admin]
     TokenScope:
       type: string
-      enum: ["publish:read", "publish:write", "org:admin"]
+      description: "`read` identifies the token's user on reads and on image pulls, and allows nothing else (registry-api.md §3.2)."
+      enum: [read, "publish:read", "publish:write", "org:admin"]
 
     Pagination:
       type: object
@@ -2336,7 +2129,7 @@ components:
 
     RequiredEntitlement:
       type: object
-      description: A product in the expansion of a sub-chain or of an airchain that needs an entitlement (registry-api.md §5.7).
+      description: A product in the expansion of a sub-chain or of an airchain that needs a run-time entitlement or an agreement with its publisher (registry-api.md §5.7).
       required: [ref, model]
       properties:
         ref:
@@ -2375,6 +2168,8 @@ components:
           oneOf:
             - $ref: "#/components/schemas/LicenseTier"
             - type: "null"
+        visibility: { $ref: "#/components/schemas/Visibility" }
+        downloads: { $ref: "#/components/schemas/DownloadsOrNull" }
         latest_version:
           description: The highest version that is not yanked. Null when every version is yanked.
           oneOf:
@@ -2493,6 +2288,8 @@ components:
           oneOf:
             - $ref: "#/components/schemas/LicenseTier"
             - type: "null"
+        visibility: { $ref: "#/components/schemas/Visibility" }
+        downloads: { $ref: "#/components/schemas/DownloadsOrNull" }
         latest_version:
           oneOf:
             - $ref: "#/components/schemas/SemVer"
@@ -2507,7 +2304,7 @@ components:
             first_published_at: { type: [string, "null"], format: date-time }
         required_entitlements:
           type: array
-          description: Sub-chains and airchains only. Empty when no product needs an entitlement.
+          description: Sub-chains and airchains only. Empty when no product needs a run-time entitlement or an agreement with its publisher.
           items: { $ref: "#/components/schemas/RequiredEntitlement" }
 
     VersionListItem:
@@ -2552,7 +2349,7 @@ components:
           description: Whether the resolved version's manifest carries `metadata.deprecated`.
         required_entitlements:
           type: array
-          description: Sub-chains and airchains only. Empty when no product needs an entitlement.
+          description: Sub-chains and airchains only. Empty when no product needs a run-time entitlement or an agreement with its publisher.
           items: { $ref: "#/components/schemas/RequiredEntitlement" }
 
     PublishResult:
@@ -2564,6 +2361,8 @@ components:
         publisher: { type: string }
         name: { type: string }
         version: { $ref: "#/components/schemas/SemVer" }
+        visibility: { $ref: "#/components/schemas/Visibility" }
+        downloads: { $ref: "#/components/schemas/DownloadsOrNull" }
         manifest_url: { type: string, format: uri }
         manifest_digest: { $ref: "#/components/schemas/ManifestDigest" }
         published_at: { type: string, format: date-time }
@@ -2581,7 +2380,7 @@ components:
           description: Media functions only. The OCI digest of the image the registry held as `<publisher>/<name>:<version>` when the version was published, or null when it held no such image or could not read it. A sub-chain or an airchain has no image, and its publish response has no `image_digest` (registry-api.md §5.1).
         required_entitlements:
           type: array
-          description: Sub-chains and airchains only. Empty when no product needs an entitlement.
+          description: Sub-chains and airchains only. Empty when no product needs a run-time entitlement or an agreement with its publisher.
           items: { $ref: "#/components/schemas/RequiredEntitlement" }
 
     NodeMetadataPatch:
@@ -2593,6 +2392,11 @@ components:
         tags:
           type: array
           items: { type: string }
+        visibility: { $ref: "#/components/schemas/Visibility" }
+        downloads:
+          description: For a node only. A sub-chain and an airchain have none.
+          allOf:
+            - $ref: "#/components/schemas/Downloads"
         homepage_url:
           type: [string, "null"]
           description: Kept on the publisher. Setting it sets it for every node of the publisher.
@@ -2608,6 +2412,8 @@ components:
         tags:
           type: array
           items: { type: string }
+        visibility: { $ref: "#/components/schemas/Visibility" }
+        downloads: { $ref: "#/components/schemas/DownloadsOrNull" }
         homepage_url: { type: [string, "null"] }
 
     PublisherSummary:
@@ -2672,7 +2478,9 @@ components:
         name: { $ref: "#/components/schemas/PublisherSlug" }
         display_name: { type: string }
         github_org: { type: [string, "null"] }
-        verified: { type: boolean }
+        verified:
+          type: boolean
+          description: False. A publisher is verified by approval (registry-api.md §11).
         description: { type: [string, "null"] }
         homepage_url: { type: [string, "null"] }
         created_at: { type: string, format: date-time }
@@ -2966,125 +2774,6 @@ components:
               role: { $ref: "#/components/schemas/MemberRole" }
               added_at: { type: string, format: date-time }
 
-    LicenceScopeKind:
-      type: string
-      description: "`catalog` is minted only by the registry operator."
-      enum: [node, publisher, catalog]
-    LicenceStatus:
-      type: string
-      enum: [active, revoked, expired]
-    ExpiresWarning:
-      type: object
-      description: On a token that expires within the registry's warning period.
-      required: [code, message, days_remaining]
-      properties:
-        code: { type: string, const: EXPIRES_SOON }
-        message: { type: string }
-        days_remaining: { type: integer, minimum: 0 }
-    LicenceTokenInput:
-      type: object
-      required: [scope_kind, issued_to_email]
-      properties:
-        scope_kind: { $ref: "#/components/schemas/LicenceScopeKind" }
-        node_ref:
-          type: string
-          description: "`<publisher>/<name>`, a node of this publisher. Required when `scope_kind` is `node`, and not allowed otherwise."
-        issued_to_email: { type: string, format: email }
-        issued_to_name: { type: [string, "null"] }
-        expires_at:
-          type: string
-          format: date-time
-          description: In the future. Without it the token does not expire.
-    LicenceToken:
-      type: object
-      required: [id, prefix, scope_kind, status]
-      properties:
-        id: { type: string }
-        prefix:
-          type: string
-          description: The first 24 characters of the token, for display.
-        scope_kind: { $ref: "#/components/schemas/LicenceScopeKind" }
-        node_ref:
-          type: [string, "null"]
-          description: "`<publisher>/<name>`, when `scope_kind` is `node`."
-        issued_to_email: { type: string }
-        issued_to_name: { type: [string, "null"] }
-        issued_to_user_id: { type: [string, "null"] }
-        issued_by_user_id: { type: [string, "null"] }
-        expires_at: { type: [string, "null"], format: date-time }
-        revoked_at: { type: [string, "null"], format: date-time }
-        revoked_by_user_id: { type: [string, "null"] }
-        revocation_reason: { type: [string, "null"] }
-        status: { $ref: "#/components/schemas/LicenceStatus" }
-        created_at: { type: string, format: date-time }
-        expires_warning: { $ref: "#/components/schemas/ExpiresWarning" }
-    MintedLicenceToken:
-      allOf:
-        - $ref: "#/components/schemas/LicenceToken"
-        - type: object
-          required: [token, publisher]
-          properties:
-            token:
-              type: string
-              description: The plaintext, `airchain_lic_...`. Shown once.
-            publisher: { type: string }
-    LicenceTokenList:
-      type: object
-      required: [items, next_cursor, pagination]
-      properties:
-        items:
-          type: array
-          items: { $ref: "#/components/schemas/LicenceToken" }
-        next_cursor: { type: [string, "null"] }
-        pagination: { $ref: "#/components/schemas/Pagination" }
-    MyLicenceToken:
-      type: object
-      required: [id, prefix, scope_kind, status]
-      properties:
-        id: { type: string }
-        prefix: { type: string }
-        publisher: { type: [string, "null"] }
-        scope_kind: { $ref: "#/components/schemas/LicenceScopeKind" }
-        node_ref: { type: [string, "null"] }
-        issued_to_email: { type: string }
-        issued_to_name: { type: [string, "null"] }
-        expires_at: { type: [string, "null"], format: date-time }
-        revoked_at: { type: [string, "null"], format: date-time }
-        revocation_reason: { type: [string, "null"] }
-        status: { $ref: "#/components/schemas/LicenceStatus" }
-        created_at: { type: string, format: date-time }
-        expires_warning: { $ref: "#/components/schemas/ExpiresWarning" }
-    MyLicenceTokenList:
-      type: object
-      required: [items, next_cursor, pagination]
-      properties:
-        items:
-          type: array
-          items: { $ref: "#/components/schemas/MyLicenceToken" }
-        next_cursor: { type: [string, "null"] }
-        pagination: { $ref: "#/components/schemas/Pagination" }
-    LicenceVerification:
-      type: object
-      required: [valid, scope_kind, publisher, license]
-      properties:
-        valid: { type: boolean, const: true }
-        scope_kind: { $ref: "#/components/schemas/LicenceScopeKind" }
-        publisher:
-          type: string
-          description: The publisher that minted the token.
-        node_ref: { type: [string, "null"] }
-        expires_at: { type: [string, "null"], format: date-time }
-        expires_warning: { $ref: "#/components/schemas/ExpiresWarning" }
-        license:
-          type: object
-          properties:
-            kind:
-              type: string
-              enum: [free, commercial, unspecified]
-            summary: { type: [string, "null"] }
-            terms_url: { type: [string, "null"] }
-            contact: { type: [string, "null"] }
-
     AuditPage:
       type: object
       required: [items, next_cursor]
@@ -3096,7 +2785,7 @@ components:
     AuditRow:
       type: object
       description: |
-        One row of an audit log (registry-api.md §13.5). Every row
+        One row of an audit log (registry-api.md §13.4). Every row
         carries `id`, `event`, `request_id` and `created_at`. The other
         fields depend on the log.
       required: [id, event, created_at]
@@ -3111,18 +2800,9 @@ components:
         after_state:
           type: [object, "null"]
           description: Publisher log.
-        outcome:
-          type: string
-          description: Licence log.
-        verifier_principal:
-          type: [string, "null"]
-          description: Licence log.
-        token:
-          type: [object, "null"]
-          description: Licence log. `id`, `prefix`, `scope_kind` and `publisher`. Never the token's hash.
         node_ref:
           type: [string, "null"]
-          description: Licence and publish logs.
+          description: Publish log.
         version_text:
           type: [string, "null"]
           description: Publish log.
@@ -3305,7 +2985,6 @@ components:
           type: object
           properties:
             publish: { type: boolean }
-            licenses: { type: boolean }
             privatePublishers: { type: boolean }
             activityFeed: { type: boolean }
             badges: { type: boolean }

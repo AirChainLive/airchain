@@ -649,21 +649,23 @@ The node manifest is the identity, packaging, port, configuration, discovery and
 
 ## 9. Licensing
 
-Two independent blocks: `metadata.license` is the posture the registry shows and the acquisition gate enforces; `spec.license` is the run-time entitlement. A GPL node can need no entitlement. A `LicenseRef-Vendor-EULA` node can need a DSL lease.
+Two independent blocks: `metadata.license` is the posture, a label the registry shows; `spec.license` is the run-time entitlement, which is where a paid licence is enforced. A GPL node can need no entitlement. A `LicenseRef-Vendor-EULA` node can need a DSL lease.
 
 ### 9.1 Posture: `metadata.license`
 
 Either an SPDX identifier or `LicenseRef-<name>` (the source licence only), or the object (`$defs/metadataLicense`): `kind` (required), `summary` (at most 200 characters), `terms_url` (URI reference) and `contact` (email, `mailto:` or `https://`; required by the registry quality gate when `kind` is `commercial`). Only the object declares a posture.
 
-| `kind` | Meaning | Registry, runtime and CLI behaviour |
-|---|---|---|
-| `free` | Anyone may pull and run. | Anonymous pull. |
-| `commercial` | An entitlement from the publisher is required to pull. | A pull requires a valid entitlement token. |
-| `unspecified` | The publisher has not declared. This is LOCKED. | Treated exactly like `commercial` by registries, runtimes and CLIs. |
+| `kind` | Meaning |
+|---|---|
+| `free` | Anyone may use the node without an agreement. |
+| `commercial` | Use needs an agreement with the publisher; see `contact`. |
+| `unspecified` | The publisher has not said. Registries, runtimes and CLIs treat it as `commercial` when they show it to a person. |
 
-A manifest that declares no posture is `unspecified`, and so locked. An absent `metadata.license` is that case: a runtime, a registry and a CLI MUST treat it exactly as `kind: unspecified`. The string form declares no posture either, since it names the licence of the source and says nothing about who may pull or run the node. For a string, a runtime, a registry or a CLI MAY read the SPDX identifier of an OSI-approved open-source licence as `free`; it MUST treat every other string, and every `LicenseRef-<name>`, as `unspecified`. A publisher that wants its posture read the same way everywhere uses the object.
+The kind is a label. No field of a manifest opens or closes a download: who can download a node's image is the `downloads` setting of the registry ([`registry-api.md`](./registry-api.md) §2.1). Apart from its quality gates, a registry reads the kind for two things: the value `downloads` starts with (§5.1 there), and the rule that the publisher of a `commercial` node is verified (§11 there).
 
-Fail-closed is the only reading under which an undeclared posture cannot leak a commercial node.
+A manifest that declares no posture is `unspecified`. An absent `metadata.license` is that case: a runtime, a registry and a CLI MUST treat it exactly as `kind: unspecified`. The string form declares no posture either, since it names the licence of the source and says nothing about who may use the node. For a string, a runtime, a registry or a CLI MAY read the SPDX identifier of an OSI-approved open-source licence as `free`; it MUST treat every other string, and every `LicenseRef-<name>`, as `unspecified`. A publisher that wants its posture read the same way everywhere uses the object.
+
+Read this way, a commercial node whose posture is undeclared is never shown as free.
 
 ### 9.2 Entitlement: `spec.license.entitlement`
 
@@ -689,7 +691,7 @@ DSL field names stay inside the `dsl` block so they can track IAMT revisions wit
 
 ### 9.3 The registry's role
 
-In DSL terms the registry is an entitlement registry and an acquisition gate. It records which identities hold an entitlement to pull a node, and the OCI proxy refuses a pull without one. It is never a lease issuer: it issues no leases, verifies no workload identity, signs nothing and meters nothing, and a running node needs no connectivity to it. Nothing in `spec.license` is enforced by the registry. The block is a declaration the registry displays and a DSL-capable runtime acts on by taking a lease from a licence server (licensing-profile.md §8.3). `spec.requires[]` (section 7.5) is the other axis and is not licensing.
+The registry shows both blocks and enforces no licence. The publisher decides who can see a node and who can download its image, as settings of the registry ([`registry-api.md`](./registry-api.md) §2.1). The registry is never a lease issuer: it issues no leases, verifies no workload identity, signs nothing and meters nothing, and a running node needs no connectivity to it. `spec.license` is a declaration that a DSL-capable runtime acts on by taking a lease from a licence server (licensing-profile.md §8.3). `spec.requires[]` (section 7.5) is the other axis and is not licensing.
 
 ## 10. Extension policy
 
@@ -898,7 +900,7 @@ Reading it:
 - There is no `spec.health`. The image serves no probe and no metric, and emits no event, so the manifest declares none and the defaults of section 8.1 apply: the node is live while its process runs, and ready once it is live. `lifecycle.startup.readinessSignal` is a description for a person, not a probe.
 - `integrations.nmos.endpoint.port: 3212`: the node serves its NMOS APIs on a port of their own, under `/x-nmos/`, once its settings are in force (sections 6.1 and 6.4). It exposes a Device with two Senders, each with its Source and its Flow (section 6.2). Their group hints are `test-pattern:video_out` and `test-pattern:audio_out`, so each role is the id of the port the Sender writes (section 6.3). A platform pushes the four settings, stages the Domain and a flow id on each Sender and activates it, and the node then writes that flow (section 6.4). `is04` and `is05` are left at their defaults, the versions BCP-007-03 requires.
 - `resources.requests` is what the node needs to be placed (section 8.5). It declares no accelerator and no `spec.requires[]` (section 7.5). `lifecycle.shutdown` names the signal on which the node closes its MXL writers, and the time that takes (section 7.2, item 5).
-- Licensing is two blocks that answer two questions (section 9). `metadata.license.kind: free` is the posture: anyone may pull the node, anonymously. `spec.license.entitlement.model: none` is the run-time entitlement: the node needs none to run. `summary`, `terms_url` and `spec.license.display` are descriptive.
+- Licensing is two blocks that answer two questions (section 9). `metadata.license.kind: free` is the posture: anyone may use the node without an agreement. `spec.license.entitlement.model: none` is the run-time entitlement: the node needs none to run. `summary`, `terms_url` and `spec.license.display` are descriptive.
 - The other blocks of a manifest do not appear, because the node has nothing to declare in them. It listens on no port for media or signalling from outside the platform (section 7.7), needs no storage (section 7.8) and no run-time package (section 7.4), calls no external service (section 7.6), and has no action, no GUI and no preview (sections 8.0 and 8.3). It carries no `examples[]`; the field table for that block is in [`reference.md`](./reference.md).
 
 Validate with `airchain validate`, or with any JSON Schema 2020-12 validator against `node-manifest.schema.json`.
@@ -921,7 +923,7 @@ Registries. A registry MUST surface `media.requiresSdkExtension` on every port t
 
 Nodes. A node MUST serve the settings endpoint its manifest declares (section 8.2) and its NMOS APIs at `integrations.nmos.endpoint` (section 6.1); MUST implement BCP-007-03 for every flow it reads or writes, with the port group hint on each Sender and Receiver (sections 6.2 and 6.3); and MUST read or write a flow only while that flow's Receiver or Sender is active (section 6.4).
 
-Runtimes. A runtime MUST honour the version clause; MUST provide the Domain as section 3.1 says and MUST NOT ask the node for a flow id; MUST take a node live by the sequence of section 6.4, giving it each flow id over IS-05 and by no other route; MUST NOT connect across an incompatible `requiresSdkExtension` (section 5.2); MUST refuse, with a condition, a node whose `spec.requires[]` or `use: required` accelerators (section 8.5) it cannot meet or whose non-optional `spec.runtimePackages[]` it cannot deliver (section 7); MUST NOT run, as part of a node, a container the manifest does not list (section 7.2); and MUST treat `metadata.license.kind: unspecified` and an absent `metadata.license` as `commercial`, and MUST NOT read a string-form `metadata.license` as `free` unless it is the SPDX identifier of an OSI-approved licence (section 9.1).
+Runtimes. A runtime MUST honour the version clause; MUST provide the Domain as section 3.1 says and MUST NOT ask the node for a flow id; MUST take a node live by the sequence of section 6.4, giving it each flow id over IS-05 and by no other route; MUST NOT connect across an incompatible `requiresSdkExtension` (section 5.2); MUST refuse, with a condition, a node whose `spec.requires[]` or `use: required` accelerators (section 8.5) it cannot meet or whose non-optional `spec.runtimePackages[]` it cannot deliver (section 7); MUST NOT run, as part of a node, a container the manifest does not list (section 7.2); and MUST treat `metadata.license.kind: unspecified` and an absent `metadata.license` as `commercial` when it shows a node's licence to a person, and MUST NOT read a string-form `metadata.license` as `free` unless it is the SPDX identifier of an OSI-approved licence (section 9.1).
 
 Conformance table. Each runtime that consumes manifests publishes one row, in its own documentation, from this template:
 

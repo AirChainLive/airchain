@@ -52,23 +52,22 @@ Before writing your own, open
 The open reference set exists for two reasons:
 
 1. Anyone browsing a public registry anonymously can see a real manifest
-   entry without needing a licence token. The publisher slug is
-   `example` precisely because every node under it is
-   `metadata.license.kind: free`.
+   entry without needing an account. Every node under the publisher slug
+   `example` is `metadata.license.kind: free`.
 2. New authors writing their first node have a complete example to copy.
 
 Note in particular:
 
 - `metadata.license.kind: free` declares licensing posture (anyone may
-  pull). The `terms_url` points at the licence text.
+  use it without an agreement). The `terms_url` points at the licence text.
 - `metadata.image.ref` is `<publisher>/<node>:<semver>`, pinned at a
   concrete version. The `image_ref_mutable_tag` quality gate (§10 of the
   registry API spec) would reject `:latest`.
 - `metadata.description` is full prose, not a stub. The
   `description_too_short` quality gate enforces this at publish time.
-- `spec.ui.displayName` is distinct from the slug. The
-  `displayName_trivial` quality gate rejects a Title-cased copy of the
-  slug.
+- `spec.ui.displayName` is written for people. The
+  `displayName_trivial` quality gate rejects the slug itself, and
+  `displayName_matches_name` warns about the slug written out.
 - `spec.settingsEndpoint` says where a platform pushes the recorder's
   settings, and `spec.storage` declares the directory it records into.
   Your node gets a settings endpoint in Step 4. It reads and writes no
@@ -149,12 +148,12 @@ Why each field:
   real node, use your org slug. `ref` is required and MUST equal
   `<publisher>/<name>`.
 - `metadata.license.kind: free` declares the licensing posture: anyone may
-  pull and run this node. Use `commercial` if you require a licence token
-  or paid agreement. **Distinct from `spec.license`** (the run-time
+  use this node without an agreement. Use `commercial` if use needs an
+  agreement with you. **Distinct from `spec.license`** (the run-time
   entitlement), which is set in Step 6.
 - `spec.ui.displayName` is the human-readable label the registry and
-  editors show. It is distinct from the slug: the `displayName_trivial`
-  quality gate (Step 7) rejects a missing label or a copy of the slug.
+  editors show. The `displayName_trivial` quality gate (Step 7) rejects
+  a missing label or the slug itself.
 - `metadata.image.ref` is the canonical image reference a registry's OCI
   proxy resolves; `spec.provisioning.image` is the wire reference the
   runtime pulls. The two may differ.
@@ -646,8 +645,8 @@ Common quality-gate failures:
 
 - `description_too_short` — bump `metadata.description` to ≥ 80
   characters of real prose.
-- `displayName_trivial` — set `spec.ui.displayName` to something more
-  informative than a Title-cased copy of the slug.
+- `displayName_trivial` — set `spec.ui.displayName` to a label people
+  can read, not the slug.
 - `image_ref_mutable_tag` — pin `metadata.image.ref` at a concrete
   semver, not `:latest`.
 
@@ -830,10 +829,29 @@ Once your manifest passes schema + quality gates, publish it:
    gates from the server and exits non-zero. On a 409 (version
    collision) bump `metadata.version` and retry.
 
+4. **Make your publisher public.** A new publisher is `private`: only its
+   members, and the people it gave access, can see its nodes.
+   Everyone else gets a 404 until you set the publisher's `visibility`
+   to `public`
+   ([`registry-api.md` §5.6](../spec/registry-api.md#56-update-a-publisher)).
+   You need the `admin` or `owner` role on the publisher and a token with
+   the `org:admin` scope:
+
+   ```sh
+   $ curl -X PATCH https://airchain.live/api/v1/publishers/<publisher> \
+       -H "Authorization: Bearer $PAT" \
+       -H "Content-Type: application/json" \
+       -d '{"visibility": "public"}'
+   ```
+
+   The setting belongs to the publisher, not to one node, so you set it
+   once.
+
 ### What you see on the registry after publish
 
 On airchain.live (other registries have their own pages), your
-published node lands on three surfaces:
+published node lands on three surfaces. The detail page and the manifest
+viewer are open to everyone once your publisher is public:
 
 - **Public detail page** at `/media-functions/<publisher>/loudness-monitor` —
   shows `spec.ui.displayName`, the rendered long description, the
@@ -857,13 +875,17 @@ published node lands on three surfaces:
 
 The licence fields you set drive what the public detail page renders:
 
-- `kind: free` → "Free" badge; OCI proxy allows anonymous pulls.
+- `kind: free` → "Free" badge.
 - `kind: commercial` → "Commercial" badge with `terms_url` and
-  `contact` rendered as actionable links; OCI proxy gates pulls
-  behind a licence token. Publishing a commercial node requires a
-  verified publisher.
-- `kind: unspecified` → treated exactly like `commercial` (locked), with
-  a warning banner.
+  `contact` rendered as actionable links. Publishing a commercial node
+  requires a verified publisher.
+- `kind: unspecified` → treated as `commercial`, with a warning banner.
+
+The badge does not decide who can download the image. The node's
+`downloads` setting does: it starts as `public` for this node, because
+its kind is `free`, and as `restricted` for a node of any other kind. You
+change it with `PATCH /v1/nodes/<publisher>/<name>`
+([`registry-api.md` §5.2](../spec/registry-api.md#52-update-node-metadata)).
 
 ### Cross-references
 

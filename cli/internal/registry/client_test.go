@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -195,12 +196,26 @@ func TestClient_GetMe_RequiresToken(t *testing.T) {
 	}
 }
 
+// meBody is the response body of GET /v1/me in registry-api.md §6.
+const meBody = `{
+  "id": "0b0f7c1e-3d0a-4c58-9b1e-2f5d6a7b8c9d",
+  "github_login": "octocat",
+  "name": "The Octocat",
+  "email": "octocat@example.com",
+  "image": "https://avatars.example/u/1",
+  "created_at": "2026-03-01T09:00:00.000Z",
+  "auth": {
+    "source": "pat",
+    "scopes": ["publish:write"]
+  }
+}`
+
 func TestClient_GetMe_PassesBearer(t *testing.T) {
 	c, _ := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Bearer s3cret" {
 			t.Errorf("Authorization = %q", r.Header.Get("Authorization"))
 		}
-		_, _ = w.Write([]byte(`{"username":"alice","publishers":["acme"]}`))
+		_, _ = w.Write([]byte(meBody))
 	}))
 	c.SetToken("s3cret")
 	if !c.Authenticated() {
@@ -210,8 +225,17 @@ func TestClient_GetMe_PassesBearer(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetMe: %v", err)
 	}
-	if me.Username != "alice" {
-		t.Errorf("username = %q", me.Username)
+	want := registry.Me{
+		ID:          "0b0f7c1e-3d0a-4c58-9b1e-2f5d6a7b8c9d",
+		GitHubLogin: "octocat",
+		Name:        "The Octocat",
+		Email:       "octocat@example.com",
+		Image:       "https://avatars.example/u/1",
+		CreatedAt:   "2026-03-01T09:00:00.000Z",
+		Auth:        registry.MeAuth{Source: "pat", Scopes: []string{"publish:write"}},
+	}
+	if !reflect.DeepEqual(*me, want) {
+		t.Errorf("GetMe = %+v, want %+v", *me, want)
 	}
 }
 
@@ -433,117 +457,6 @@ func TestClient_UserAgentSent(t *testing.T) {
 	}))
 	if _, err := c.Search(registry.SearchOptions{Query: "x"}); err != nil {
 		t.Fatalf("Search: %v", err)
-	}
-}
-
-func TestClient_VerifyLicense_HappyPath(t *testing.T) {
-	c, _ := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPost {
-			t.Errorf("method = %s", r.Method)
-		}
-		if r.URL.Path != "/api/v1/license/verify" {
-			t.Errorf("path = %s", r.URL.Path)
-		}
-		if got := r.Header.Get("Content-Type"); got != "application/json" {
-			t.Errorf("content-type = %s", got)
-		}
-		got, _ := io.ReadAll(r.Body)
-		if !strings.Contains(string(got), `"token":"airchain_lic_AAA"`) {
-			t.Errorf("body missing token field: %s", got)
-		}
-		_, _ = w.Write([]byte(`{
-			"valid":true,
-			"scope":{"kind":"publisher","publisher":"acme"},
-			"license":{"id":"lic_1","prefix":"airchain_lic_AAA","publisher":"acme","status":"active","expires_at":"2027-04-26T00:00:00Z"}
-		}`))
-	}))
-	resp, err := c.VerifyLicense(registry.VerifyLicenseRequest{Token: "airchain_lic_AAA"})
-	if err != nil {
-		t.Fatalf("VerifyLicense: %v", err)
-	}
-	if !resp.Valid {
-		t.Errorf("expected valid=true")
-	}
-	if resp.Scope.Kind != "publisher" || resp.Scope.Publisher != "acme" {
-		t.Errorf("scope: %+v", resp.Scope)
-	}
-	if resp.License.Status != "active" {
-		t.Errorf("license status = %q", resp.License.Status)
-	}
-}
-
-func TestClient_VerifyLicense_InvalidNot4xx(t *testing.T) {
-	// Registry returns 200 with valid=false; that's a successful
-	// HTTP call, not an error.
-	c, _ := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_, _ = w.Write([]byte(`{"valid":false,"reason":"REVOKED","scope":{},"license":{}}`))
-	}))
-	resp, err := c.VerifyLicense(registry.VerifyLicenseRequest{Token: "x"})
-	if err != nil {
-		t.Fatalf("expected success on 200, got %v", err)
-	}
-	if resp.Valid || resp.Reason != "REVOKED" {
-		t.Errorf("unexpected response: %+v", resp)
-	}
-}
-
-func TestClient_VerifyLicense_PassesNodeRef(t *testing.T) {
-	c, _ := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		got, _ := io.ReadAll(r.Body)
-		if !strings.Contains(string(got), `"node_ref":"acme/transcription"`) {
-			t.Errorf("body missing node_ref: %s", got)
-		}
-		_, _ = w.Write([]byte(`{"valid":true,"scope":{"kind":"node","publisher":"acme","node_ref":"acme/transcription"},"license":{}}`))
-	}))
-	if _, err := c.VerifyLicense(registry.VerifyLicenseRequest{Token: "t", NodeRef: "acme/transcription"}); err != nil {
-		t.Fatalf("VerifyLicense: %v", err)
-	}
-}
-
-func TestClient_VerifyLicense_5xxError(t *testing.T) {
-	c, _ := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(500)
-		_, _ = w.Write([]byte(`{"error":{"code":"INTERNAL","message":"boom"}}`))
-	}))
-	_, err := c.VerifyLicense(registry.VerifyLicenseRequest{Token: "t"})
-	var ae *registry.APIError
-	if !errors.As(err, &ae) || ae.HTTPStatus != 500 {
-		t.Fatalf("expected 500 APIError, got %v", err)
-	}
-}
-
-func TestClient_GetMyLicenses_RequiresToken(t *testing.T) {
-	c, _ := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		t.Error("server should not be hit when token missing")
-	}))
-	if _, err := c.GetMyLicenses(); err == nil {
-		t.Fatal("expected error without token")
-	}
-}
-
-func TestClient_GetMyLicenses_HappyPath(t *testing.T) {
-	c, _ := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/api/v1/me/licenses" {
-			t.Errorf("path = %s", r.URL.Path)
-		}
-		if r.Header.Get("Authorization") != "Bearer pat" {
-			t.Errorf("missing bearer")
-		}
-		_, _ = w.Write([]byte(`{
-			"items":[
-				{"id":"lic_1","prefix":"airchain_lic_AA","status":"active",
-				 "scope":{"kind":"publisher","publisher":"acme"},
-				 "publisher":"acme","issued_at":"2026-01-01"}
-			]
-		}`))
-	}))
-	c.SetToken("pat")
-	resp, err := c.GetMyLicenses()
-	if err != nil {
-		t.Fatalf("GetMyLicenses: %v", err)
-	}
-	if len(resp.Items) != 1 || resp.Items[0].ID != "lic_1" {
-		t.Errorf("unexpected items: %+v", resp.Items)
 	}
 }
 

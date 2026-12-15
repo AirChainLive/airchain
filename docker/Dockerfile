@@ -22,7 +22,8 @@ ARG NVNMOS_REPO=https://github.com/NVIDIA/nvnmos.git
 ARG NVNMOS_REF=da6f5ec7ba6f92cfa1f6b0dd722fda532b761950
 
 # =========================================================================
-# Stage: base. The GStreamer runtime the images and the builder share.
+# Stage: base. The GStreamer runtime the images and the builder share, and
+# the Avahi libraries that libnvnmos loads.
 # =========================================================================
 FROM ${DEBIAN_BASE} AS base
 
@@ -37,6 +38,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         gstreamer1.0-plugins-bad \
         gstreamer1.0-plugins-ugly \
         gstreamer1.0-libav \
+        libavahi-compat-libdnssd1 \
         libglib2.0-0 \
     && rm -rf /var/lib/apt/lists/*
 
@@ -150,18 +152,23 @@ RUN set -eu; \
 
 # =========================================================================
 # Stage: nvnmos-cpp. libnvnmos, the C library of NvNmos, with nmos-cpp and
-# its dependencies from Conan Center linked into it. It builds on Ubuntu
-# 24.04, the platform NvNmos is tested on, and runs on the Debian base.
+# its dependencies from Conan Center linked into it. Avahi (LGPL) is the
+# exception: libnvnmos links to it as a shared library, libdns_sd.so.1,
+# which the Debian base provides. It builds on Ubuntu 24.04, the platform
+# NvNmos is tested on, and runs on the Debian base.
 # =========================================================================
 FROM ubuntu:24.04 AS nvnmos-cpp
 
 ARG NVNMOS_REPO
 ARG NVNMOS_REF
 ARG BUILD_JOBS=4
+# The source of the Conan package libmount, as its recipe names it.
+ARG UTIL_LINUX=v2.39/util-linux-2.39.2.tar.xz
+ARG UTIL_LINUX_SHA256=87abdfaa8e490f8be6dde976f7c80b9b5ff9f301e1b67e3899e1f05a59a1531f
 ENV DEBIAN_FRONTEND=noninteractive PIP_BREAK_SYSTEM_PACKAGES=1
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
-        build-essential ca-certificates git python3-pip \
+        build-essential ca-certificates curl git python3-pip \
     && rm -rf /var/lib/apt/lists/*
 
 COPY notices/notices.py /opt/notices/notices.py
@@ -170,6 +177,11 @@ COPY notices/notices.py /opt/notices/notices.py
 # before it ends. Only /out and the licence material in /notices are kept.
 # conan install writes its dependency graph as JSON, and the linker writes
 # a map of each file it links into /tmp/link-maps; notices.py reads both.
+# libmount's recipe downloads its source from mirrors.edge.kernel.org only.
+# The loop gets the same file from www.kernel.org or cdn.kernel.org, checks
+# its SHA-256 and puts it where Conan looks before it downloads a source,
+# <download_cache>/s/<sha256>. When neither host has it, Conan downloads it
+# from the recipe's host.
 RUN set -eux; \
     pip install --no-cache-dir "cmake~=3.17" "conan~=2.2"; \
     conan profile detect; \
@@ -177,22 +189,35 @@ RUN set -eux; \
     git -C /nvnmos fetch --quiet --depth 1 ${NVNMOS_REPO} ${NVNMOS_REF}; \
     git -C /nvnmos checkout --quiet FETCH_HEAD; \
     cd /nvnmos; \
+    mkdir -p /root/.conan2/sources/s; \
+    for host in www.kernel.org cdn.kernel.org; do \
+        if curl -fsSL --connect-timeout 20 --max-time 300 --retry 2 -o /tmp/util-linux \
+                "https://${host}/pub/linux/utils/util-linux/${UTIL_LINUX}" \
+            && echo "${UTIL_LINUX_SHA256}  /tmp/util-linux" | sha256sum --check; then \
+            mv /tmp/util-linux "/root/.conan2/sources/s/${UTIL_LINUX_SHA256}"; \
+            break; \
+        fi; \
+    done; \
     conan install src -vwarning --settings:all build_type=Release --build=missing \
+        --options='avahi/*:shared=True' \
         --output-folder=src/conan --lockfile=src/conan.lock \
+        -cc core.sources:download_cache=/root/.conan2/sources \
         -c tools.build:jobs=${BUILD_JOBS} --format=json > /tmp/conan-graph.json; \
     mkdir -p /tmp/link-maps; \
     LDFLAGS=-Wl,-Map=/tmp/link-maps cmake -B build \
         -DCMAKE_TOOLCHAIN_FILE=conan/conan_toolchain.cmake \
-        -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=ON src; \
+        -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=ON \
+        -DCMAKE_SKIP_BUILD_RPATH=ON -DNVNMOS_BUILD_EXAMPLES=OFF src; \
     cmake --build build --parallel ${BUILD_JOBS}; \
     mkdir -p /out; \
     cp -a build/libnvnmos.so* /out/; \
     python3 /opt/notices/notices.py conan --out /notices \
         --graph /tmp/conan-graph.json --map /tmp/link-maps/libnvnmos.so.*.map \
-        --file '/usr/lib/libnvnmos.so*' --stage nvnmos-cpp \
+        --library /out/libnvnmos.so --file '/usr/lib/libnvnmos.so*' --stage nvnmos-cpp \
         --repo ${NVNMOS_REPO} --ref "$(git -C /nvnmos rev-parse HEAD)"; \
     cd /; \
-    rm -rf /nvnmos /root/.conan2 /root/.cache /tmp/conan-graph.json /tmp/link-maps
+    rm -rf /nvnmos /root/.conan2 /root/.cache /tmp/conan-graph.json \
+        /tmp/link-maps /tmp/util-linux
 
 # =========================================================================
 # Stage: nvnmos. nvnmosd, the NMOS daemon of NvNmos, and its GStreamer

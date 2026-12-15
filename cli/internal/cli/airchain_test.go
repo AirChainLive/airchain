@@ -602,11 +602,11 @@ func TestPull_Airchain_ValidatedAndKindChecked(t *testing.T) {
 }
 
 // A licence belongs to a media function, and an airchain carries none:
-// pull applies no licence check to one and prints no licence line. The
+// pull prints no licence label for one. The
 // chain schema leaves metadata open, so a file can carry
 // metadata.license as a key the specification does not define; pull
 // reads nothing from it.
-func TestPull_Airchain_NoLicenceCheck(t *testing.T) {
+func TestPull_Airchain_NoLicenceLabel(t *testing.T) {
 	keyed := swapAirchain(t, "  tags: [studio, virtual-camera]\n",
 		"  tags: [studio, virtual-camera]\n  license:\n    kind: commercial\n    contact: licensing@acme.example\n")
 
@@ -625,7 +625,7 @@ func TestPull_Airchain_NoLicenceCheck(t *testing.T) {
 			pullEnv(t, srv)
 			stdout, stderr, err := runRoot(t, "pull", "acme/studio-c@1.2.0", "--insecure")
 			if err != nil {
-				t.Fatalf("pull needs no licence token: %v\n%s", err, stderr)
+				t.Fatalf("pull: %v\n%s", err, stderr)
 			}
 			if stdout != body {
 				t.Errorf("expected the file on stdout, got: %s", stdout)
@@ -633,7 +633,7 @@ func TestPull_Airchain_NoLicenceCheck(t *testing.T) {
 			if gotAuth != "" {
 				t.Errorf("expected an anonymous fetch, got Authorization %q", gotAuth)
 			}
-			for _, banned := range []string{"License", "license", "locked", "commercial"} {
+			for _, banned := range []string{"License", "contact", "commercial"} {
 				if strings.Contains(stderr, banned) {
 					t.Errorf("stderr unexpectedly contained %q\n%s", banned, stderr)
 				}

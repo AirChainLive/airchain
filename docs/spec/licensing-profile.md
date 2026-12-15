@@ -1,7 +1,7 @@
 # Licensing Profile
 
 **Status:** Draft 0.1, unreleased and provisional. One prototype implements this profile: a licence server, a runtime licence agent and a node SDK. It has had less review than the other Draft 0.1 documents. There is one version until the first release; this document has no history, changelog or migration notes.
-**Companion documents:** [`node-manifest.md`](./node-manifest.md) (section 9, the `spec.license` block this profile makes work at run time); [`registry-api.md`](./registry-api.md) (the acquisition gate, which is not part of this profile). Prototype implementation: [`airchain-license`](https://github.com/AirChainLive/airchain-license) (licence server, runtime licence agent, C/C++ node SDK).
+**Companion documents:** [`node-manifest.md`](./node-manifest.md) (section 9, the `spec.license` block this profile makes work at run time); [`registry-api.md`](./registry-api.md) (who can see a node and download its image, which is not part of this profile). Prototype implementation: [`airchain-license`](https://github.com/AirChainLive/airchain-license) (licence server, runtime licence agent, C/C++ node SDK).
 
 A node whose manifest declares `spec.license.entitlement.model: dsl` processes media only on a lease, or in its degraded mode when its manifest says `onMissingLicense: DEGRADE`. The manifest names a default licence server (`dsl.controlPlane`; facility policy decides which server is used, section 8.3), the application (`dsl.app`), the modalities and dimensions on offer and a default policy. It does not say what a lease looks like, who may sign one, how a node checks it without a network or a trusted clock, how a facility runs its own licence server, or how the vendor learns what was used. This profile does. It defines the keys and token formats, the entitlement a vendor sells, the delegation that lets any party run a licence server, the lease a node runs on, the HTTP API that issues leases, the signed usage reports that make delegated servers accountable, the runtime licence agent that connects node and server, and what a node does when a lease lapses.
 
@@ -29,7 +29,7 @@ A runtime, in this document, is whatever starts the node container (an orchestra
 
 ### 1.3 What this profile does not cover
 
-Payment, invoicing and pricing (a vendor invoices from usage reports; how is its business); how a vendor and a customer agree an entitlement; the acquisition gate on image pulls and the licence tokens that open it (`node-manifest.md` section 9.3, `registry-api.md` §11.6); `byol` (the chain file names a vendor licence secret in `spec.secrets[]`, the operator supplies its value to the platform, and the runtime injects it before start, `node-manifest.md` section 9.2).
+Payment, invoicing and pricing (a vendor invoices from usage reports; how is its business); how a vendor and a customer agree an entitlement; who can see a node and download its image (`registry-api.md` §2.1); `byol` (the chain file names a vendor licence secret in `spec.secrets[]`, the operator supplies its value to the platform, and the runtime injects it before start, `node-manifest.md` section 9.2).
 
 ## 2. Keys and signing
 

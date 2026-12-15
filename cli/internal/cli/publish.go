@@ -20,6 +20,7 @@ func newPublishCmd() *cobra.Command {
 	var insecure bool
 	var publisher string
 	var node string
+	var private bool
 	var dryRun bool
 	var schemaPath string
 	var strict bool
@@ -47,6 +48,11 @@ in the document unless --publisher / --node override them.
 
 The X-Airchain-Schema-Version header is "0.1", the only version the
 draft spec defines.
+
+--private creates the node, sub-chain or airchain private with its first
+version: outsiders get a 404 for it. Without the flag a new one is public
+when its publisher is. On a later version of a public one the registry
+refuses the flag, and nothing is published.
 
 --dry-run validates locally and prints what would be sent without
 making the request.
@@ -163,6 +169,9 @@ Failures:
 				fmt.Fprintf(out, "  X-Airchain-Schema-Version: %s\n", registry.SchemaVersion)
 				fmt.Fprintf(out, "  Content-Type: application/yaml\n")
 				fmt.Fprintf(out, "  body bytes: %d\n", len(body))
+				if private {
+					fmt.Fprintf(out, "  visibility: private\n")
+				}
 				return nil
 			}
 
@@ -173,14 +182,21 @@ Failures:
 
 			fmt.Fprintf(out, "publishing %s/%s@%s to %s ...\n", publisher, node, meta.version, client.BaseURL())
 
-			resp, err := client.Publish(registry.PublishOptions{
+			opts := registry.PublishOptions{
 				Publisher:    publisher,
 				Name:         node,
 				ManifestYAML: body,
-			})
+			}
+			if private {
+				opts.Visibility = "private"
+			}
+			resp, err := client.Publish(opts)
 			if err != nil {
 				if registry.IsKindMismatch(err) {
 					return NewExit(1, "%s\n  hint: %s/%s is already published as another kind. A name keeps the kind of its first version, so publish this %s under another name", err.Error(), publisher, node, describeKind(res.Kind))
+				}
+				if registry.IsVisibilityMismatch(err) {
+					return NewExit(1, "%s\n  hint: %s/%s is public, and nothing was published. --private counts for a first version; set an existing one private on its manage page or with PATCH /v1/nodes/%s/%s (registry-api.md §5.2)", err.Error(), publisher, node, publisher, node)
 				}
 				if registry.IsConflict(err) {
 					return NewExit(1, "%s\n  hint: bump metadata.version in your manifest — the registry rejects republishes and out-of-order versions (registry-api.md §5.1)", err.Error())
@@ -202,6 +218,13 @@ Failures:
 			}
 
 			fmt.Fprintf(out, "✓ published %s\n", resp.Ref)
+			if private {
+				if resp.Visibility == "private" {
+					fmt.Fprintf(out, "  visibility: private\n")
+				} else {
+					fmt.Fprintf(errOut, "warning: the registry did not confirm that %s/%s is private; check its page\n", publisher, node)
+				}
+			}
 			if resp.ManifestURL != "" {
 				fmt.Fprintf(out, "  manifest: %s\n", resp.ManifestURL)
 			}
@@ -227,6 +250,7 @@ Failures:
 	addRegistryFlags(c, &registryURL, &insecure)
 	c.Flags().StringVar(&publisher, "publisher", "", "publisher slug (default: metadata.publisher)")
 	c.Flags().StringVar(&node, "node", "", "node, sub-chain or airchain name (default: metadata.name)")
+	c.Flags().BoolVar(&private, "private", false, "create it private: only the publisher's members and the people it gave access see it (first version only)")
 	c.Flags().BoolVar(&dryRun, "dry-run", false, "validate + print what would be sent without making the request")
 	c.Flags().StringVar(&schemaPath, "schema-path", "", "validate against a specific schema file (default: the built-in schema for the document's kind)")
 	c.Flags().BoolVar(&strict, "strict", false, "treat publish-time quality warnings as errors")
