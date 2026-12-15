@@ -692,8 +692,9 @@ def cmd_assemble(args) -> None:
         f"docker/Dockerfile in {AIRCHAIN}. This file lists the code in the "
         "image's own files that others wrote: the upstream projects the image "
         "builds from source, and every component those builds link in "
-        "statically or load as a shared library. Each entry names the files that contain the component, "
-        f"and the directory under {LICENSES}/ that holds its licence texts. "
+        "statically or load as a shared library. Each entry names the files "
+        "that contain the component, and the directory under "
+        f"{LICENSES}/ that holds its licence texts. "
         "The build generates this file from the dependency data of vcpkg, "
         "Conan, Cargo and Go, so each version is the one in the image."))
     text.append(paragraph(
