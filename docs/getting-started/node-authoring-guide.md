@@ -1255,7 +1255,7 @@ the headline rules:
 | Code | Why it matters |
 |---|---|
 | `description_too_short` | `metadata.description` < 80 chars. Search and detail pages need real prose to surface a node usefully — one-liner descriptions starve discovery. |
-| `displayName_trivial` | `spec.ui.displayName` is unset, identical to `metadata.name`, identical to the publisher slug, or a Title-cased copy of the slug. The UI needs a human-readable label that adds info beyond the slug. |
+| `displayName_trivial` | `spec.ui.displayName` is unset, or is `metadata.name` itself or the publisher slug. People read this label; a slug is written for machines. |
 | `license_not_set` | `metadata.license` is missing or its `kind` is not one of `free`/`commercial`/`unspecified`. Downstream consumers need a deterministic licensing posture. |
 | `commercial_license_no_contact` | `metadata.license.kind == commercial` but `metadata.license.contact` is empty. Commercial nodes need a route for licensing inquiries. |
 | `image_ref_mutable_tag` | `metadata.image.ref` carries a non-semver tag (`:latest`, `:main`, etc.). Mutable tags break per-version immutability — pin a concrete `:1.0.0`. |
@@ -1269,6 +1269,7 @@ the headline rules:
 | `no_homepage_url` | `metadata.homepage` missing. Recommended so consumers can find docs / source. |
 | `no_tags` | `metadata.tags` missing. Recommended so the node surfaces in registry search. |
 | `no_long_description` | `spec.ui.longDescription` missing. Recommended for richer detail pages. |
+| `displayName_matches_name` | `spec.ui.displayName` is the slug written out, such as `Test Pattern` for `test-pattern`. It is accepted; a label that says more, such as `Test Pattern (SMPTE bars and tone)`, is easier to find. |
 | `no_health_block` | `spec.health` absent entirely. Recommended so the orchestrator has a liveness/readiness contract. |
 | `license_string_form` | `metadata.license` is a bare SPDX string (`"Apache-2.0"`). Use the object form so the posture is explicit. |
 
@@ -1464,9 +1465,9 @@ for the full table; the fast pre-flight is `airchain validate --quality
 <file>` (or `airchain publish --dry-run`).
 
 - [ ] `metadata.description` is ≥ 80 characters of real prose, not a stub.
-- [ ] `spec.ui.displayName` is a human-readable label that adds info
-      beyond `metadata.name` — Title-cased copies of the slug are
-      rejected as `displayName_trivial`.
+- [ ] `spec.ui.displayName` is a human-readable label, and says more
+      than `metadata.name` does. The slug itself is rejected as
+      `displayName_trivial`.
 - [ ] `metadata.license` is set in the object form
       (`{kind: free | commercial | unspecified, ...}`). Bare SPDX strings
       pass with a `license_string_form` warning.

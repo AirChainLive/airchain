@@ -135,7 +135,7 @@ func TestValidate_Quality_SubchainRunsItsGates(t *testing.T) {
 }
 
 func TestValidate_Quality_SubchainErrorFails(t *testing.T) {
-	path := writeSubchain(t, swap(t, "displayName: House Camera Profile", "displayName: Camera Conditioning"))
+	path := writeSubchain(t, swap(t, "displayName: House Camera Profile", "displayName: camera-conditioning"))
 	_, stderr, err := runRoot(t, "validate", path, "--quality")
 	ee := exitError(t, err)
 	if !strings.Contains(stderr, "✗ displayName_trivial") {
