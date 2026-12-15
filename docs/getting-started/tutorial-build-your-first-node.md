@@ -830,10 +830,29 @@ Once your manifest passes schema + quality gates, publish it:
    gates from the server and exits non-zero. On a 409 (version
    collision) bump `metadata.version` and retry.
 
+4. **Make your publisher public.** A new publisher is `private`: only its
+   members, and holders of licence tokens it minted, can see its nodes.
+   Everyone else gets a 404 until you set the publisher's `visibility`
+   to `public`
+   ([`registry-api.md` §5.6](../spec/registry-api.md#56-update-a-publisher)).
+   You need the `admin` or `owner` role on the publisher and a token with
+   the `org:admin` scope:
+
+   ```sh
+   $ curl -X PATCH https://airchain.live/api/v1/publishers/<publisher> \
+       -H "Authorization: Bearer $PAT" \
+       -H "Content-Type: application/json" \
+       -d '{"visibility": "public"}'
+   ```
+
+   The setting belongs to the publisher, not to one node, so you set it
+   once.
+
 ### What you see on the registry after publish
 
 On airchain.live (other registries have their own pages), your
-published node lands on three surfaces:
+published node lands on three surfaces. The detail page and the manifest
+viewer are open to everyone once your publisher is public:
 
 - **Public detail page** at `/media-functions/<publisher>/loudness-monitor` —
   shows `spec.ui.displayName`, the rendered long description, the
