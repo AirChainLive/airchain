@@ -29,7 +29,7 @@ IS-05.
 | `file-player/`       | The player that `file-loop` and `file-playlist` run.                       |
 | `<image>/settings.json` | What the wrapper knows about that node, generated from its manifest.    |
 | `notices/notices.py` | Collects the licence texts during the build and writes the notices index.  |
-| `check-image.sh`     | Checks a built image: licence material, Debian copyright files, programs.  |
+| `check-image.sh`     | Checks a built image: licence material, Debian copyright files, Avahi, programs. |
 
 ## What runs in an image
 
@@ -181,10 +181,10 @@ last one or two, so the expensive stages build once.
 
 | Stage           | From                  | What it does                                                                                                      |
 | --------------- | --------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| `base`          | `debian:trixie-slim`  | The GStreamer runtime (`base`, `good`, `bad`, `ugly`, `libav`), `dumb-init`, and the `mxl` user (uid 1000).        |
+| `base`          | `debian:trixie-slim`  | The GStreamer runtime (`base`, `good`, `bad`, `ugly`, `libav`), Debian's Avahi libraries, `dumb-init`, and the `mxl` user (uid 1000). |
 | `builder`       | `base`                | vcpkg, libmxl and its tools with the `Linux-Clang-Release` preset, and `gst-mxl-rs` with cargo, with their licence material. |
 | `wrapper`       | `golang:1.25.5-trixie`| `settings-wrapper`, one static binary, and the Go distribution's licence.                                           |
-| `nvnmos-cpp`    | `ubuntu:24.04`        | `libnvnmos`, with nmos-cpp and its dependencies from Conan Center linked in, as NvNmos builds it, with their licence material. |
+| `nvnmos-cpp`    | `ubuntu:24.04`        | `libnvnmos`, with nmos-cpp and its dependencies from Conan Center linked in, except Avahi, which it loads as a shared library, with their licence material. |
 | `nvnmos`        | `builder`             | `nvnmosd` and the GStreamer plugin `gst-nmos-rs`, with cargo, with their licence material.                          |
 | `notices`       | `builder`             | One licence tree from what the stages collected, with the notices index `THIRD-PARTY-NOTICES.txt`.                 |
 | `node`          | `base`                | What every image ships: libmxl, `mxl-info`, `libgstmxl.so`, `libnvnmos.so`, `nvnmosd`, `libgstnmos.so`, the wrapper, the licence tree. |
@@ -196,8 +196,15 @@ Each stage that compiles does it in one `RUN` that also collects the
 licence material of what it links in (see [Licences in the images](#licences-in-the-images)),
 then deletes its sources, build trees, download caches and cargo target
 directory, so no layer keeps them. `libnvnmos` builds on Ubuntu 24.04, the platform NvNmos
-is tested on; it links its dependencies in and needs only the C and C++
-runtime libraries, so it runs on the Debian base.
+is tested on. It needs the C and C++ runtime libraries and Avahi's
+`libdns_sd.so.1`, and the Debian base has them all.
+
+Avahi is under the LGPL, so `libnvnmos.so` loads it as a shared library and
+holds none of its code. The Conan option `avahi/*:shared=True` makes the
+link, and the images ship Debian's build of the same Avahi release, 0.8:
+`libavahi-compat-libdnssd1`, with `libavahi-client3` and `libavahi-common3`,
+which GStreamer's plugins bring into the image in any case. Avahi can be
+replaced in an image without a new build of `libnvnmos.so`.
 
 ### Pinned versions
 
@@ -211,7 +218,14 @@ ARG GO_VERSION=1.25.5
 ARG NVNMOS_REF=da6f5ec7ba6f92cfa1f6b0dd722fda532b761950  # NVIDIA/nvnmos, 0.3.0-alpha
 ```
 
-NvNmos pins the Conan graph in its own `src/conan.lock`. MXL's `vcpkg.json`
+NvNmos pins the Conan graph in its own `src/conan.lock`. The recipe of one
+package in it, libmount, downloads util-linux from `mirrors.edge.kernel.org`
+and names no other host. The `nvnmos-cpp` stage gets the same file from
+`www.kernel.org` or `cdn.kernel.org`, checks the recipe's SHA-256 and puts
+the file into Conan's source cache, where Conan looks first
+(`core.sources:download_cache`). When both hosts fail, Conan downloads the
+file from the recipe's host. `UTIL_LINUX` and `UTIL_LINUX_SHA256` in
+`Dockerfile` name the file. MXL's `vcpkg.json`
 names a vcpkg baseline and minimum versions newer than that baseline, so
 vcpkg is a full clone at a release that holds those versions. Use
 `--build-arg` to try other commits without editing the file. `BUILD_JOBS`
@@ -249,7 +263,10 @@ it. No version in the index is written by hand.
   (`LDFLAGS=-Wl,-Map=<directory>`). The index lists every host package of
   the graph, with the static libraries that the linker took object files
   from, the source archive and its SHA-256 from the Conan Center recipe,
-  and the recipe revision that `src/conan.lock` pins.
+  and the recipe revision that `src/conan.lock` pins. For a package that
+  `libnvnmos.so` loads as a shared library (`readelf -d`), the `notices`
+  stage asks `dpkg-query` which Debian packages provide the library, and
+  the index gives their files, version and source package.
 - Cargo (stages `builder` and `nvnmos`): `cargo tree --edges
   normal,no-proc-macro` for the package that builds each file, on the
   build's platform, and `cargo metadata` for each crate's directory,
@@ -268,14 +285,16 @@ On linux/arm64, at the pinned commits, the `builder` stage collects 8
 vcpkg ports in `libmxl.so` and `mxl-info` (vcpkg installs 5 more for the
 build alone) and 60 crates in `libgstmxl.so`; NvNmos's crate graph gives
 138 crates in `nvnmosd` or `libgstnmos.so`, 169 crates in all; and
-NvNmos's Conan graph has 25 host packages (24 on linux/amd64). Nine of
-those packages name
+NvNmos's Conan graph has 25 host packages. Nine of those packages name
 the LGPL or the GPL in their recipes: Avahi (LGPL-2.1-only), GLib,
 libdaemon and libmount (LGPL-2.1-or-later), libselinux, elfutils,
 xz_utils, D-Bus (AFL-2.1 OR GPL-2.0-or-later) and gdbm
 (GPL-3.0-or-later). The link map of `libnvnmos.so` shows object files
-from Avahi and D-Bus and from none of the other seven, on both
-architectures, and the index states it for each one.
+from none of the nine, on both architectures, and the index states it for
+each one. `libnvnmos.so` loads Avahi's `libdns_sd.so.1`, and the index
+names Debian's `libdns_sd.so.1`, `libavahi-client.so.3` and
+`libavahi-common.so.3` as the files of Avahi. The D-Bus client that
+`libavahi-client.so.3` needs is Debian's `libdbus-1.so.3`.
 
 Each Debian package in an image keeps its copyright file,
 `/usr/share/doc/<package>/copyright`: the dpkg configuration of the slim
@@ -321,9 +340,12 @@ docker/check-image.sh airchain-test-pattern:dev test-pattern
 
 It checks the licence tree: every group, every directory of texts that
 the index names, airchain's Apache-2.0 text, the Conan packages nmos-cpp,
-Boost, cpprestsdk, OpenSSL, Avahi, D-Bus and GLib, and the LGPL and GPL
-section. It checks that every Debian package has its copyright file. And
-it checks that the programs start: `gst-inspect-1.0` finds `nmossink`,
+Boost, cpprestsdk, OpenSSL, Avahi, D-Bus and GLib, the LGPL and GPL
+section, and that the index names Avahi's own libraries as its files. It
+checks that every Debian package has its copyright file. It checks that
+`libnvnmos.so` loads Avahi's shared libraries with every symbol resolved,
+and that no file of the airchain build holds Avahi object code. And it
+checks that the programs start: `gst-inspect-1.0` finds `nmossink`,
 `nmossrc`, `mxlsink` and `mxlsrc`, `nvnmosd --version` and
 `mxl-info --version` run, `file-player --help` runs in `file-loop` and
 `file-playlist`, and the wrapper answers `GET /settings`. It prints one
