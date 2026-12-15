@@ -441,11 +441,13 @@ name.
 Push an image before its manifest is published: the registry records the
 image's digest with the version it publishes
 ([registry-api.md §5.1](../docs/spec/registry-api.md#51-publish-a-new-version)).
-A pull answers `404` until the node is published, and, for anyone outside
-the publisher, until the publisher is `public`
-([§2.1](../docs/spec/registry-api.md#21-visibility)). The four nodes are
-`free`, so `docker pull airchain.live/example/<node>:0.1.0` then works
-without a login.
+Until the node is published and its publisher is `public`, a pull from
+outside the publisher is asked for a login and opens nothing
+([§12.1](../docs/spec/registry-api.md#121-pull)). The four nodes are
+`free`, so their `downloads` starts as `public`
+([§2.1](../docs/spec/registry-api.md#21-visibility-and-downloads)), and
+`docker pull airchain.live/example/<node>:0.1.0` then works without a
+login.
 
 ## Running
 
