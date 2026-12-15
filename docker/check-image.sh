@@ -3,8 +3,9 @@
 # SPDX-License-Identifier: Apache-2.0
 #
 # Checks one reference node image: the licence material under
-# /usr/share/licenses, the copyright file of every Debian package, and that
-# the image's programs start.
+# /usr/share/licenses, the copyright file of every Debian package, that
+# libnvnmos.so loads Avahi as a shared library and holds none of its code,
+# and that the image's programs start.
 #
 #   docker/check-image.sh airchain-test-pattern:dev test-pattern
 #
