@@ -86,7 +86,7 @@ A version is a Semantic Versioning 2.0.0 version, strictly: `MAJOR.MINOR.PATCH`,
 
 ### 2.1 Visibility
 
-A publisher is `public` or `private` (§5.6). A new publisher is `public`.
+A publisher is `public` or `private`. A new publisher is `private`, and stays so until its `visibility` is set to `public` (§5.6).
 
 - Anyone can read a public publisher and its nodes.
 - A private publisher and its nodes answer as unknown (`404`) to a caller who is neither a member of the publisher nor the holder of a licence token the publisher minted. Lists, search and counts leave them out for that caller.
@@ -780,7 +780,7 @@ Content-Type: application/json
 
 The request takes a session; a PAT is refused with `403 FORBIDDEN` (§3.2). `name` is the publisher slug: 2 to 39 characters, lower-case letters, digits and hyphens, starting with a letter. `display_name` is required.
 
-The creating user becomes the publisher's `owner`. A registry decides which slugs a user may claim and how a requester proves control of the namespace behind one (an identity-provider organisation, a domain), and MAY take further fields in the body for it. Appendix B gives one operator's rules.
+The creating user becomes the publisher's `owner`. The publisher is created `private` (§2.1). A registry decides which slugs a user may claim and how a requester proves control of the namespace behind one (an identity-provider organisation, a domain), and MAY take further fields in the body for it. Appendix B gives one operator's rules.
 
 Returns `201 Created`:
 
@@ -857,7 +857,7 @@ Body, a partial JSON merge:
 ```json
 {
   "display_name": "Acme Broadcast",
-  "visibility": "private"
+  "visibility": "public"
 }
 ```
 
@@ -2206,7 +2206,7 @@ Suggested caching strategy:
 ```bash
 $ airchain login --registry https://registry.example
 Personal access token for registry.example: <pasted>
-✓ token validated on registry.example
+✓ authenticated as alice on registry.example
 saved credentials to /home/alice/.config/airchain/credentials.toml (mode 0600)
 
 $ airchain validate ./r128-meter.manifest.airchain.yaml
@@ -2220,7 +2220,16 @@ publishing acme/r128-meter@0.1.1 to https://registry.example ...
   page:     https://registry.example/nodes/acme/r128-meter
 ```
 
-Equivalent over HTTP:
+A new publisher is `private` (§2.1), so only its members, and the holders of licence tokens it minted, see the node. To open the publisher and its nodes to everyone, a user with the `admin` or `owner` role sets its `visibility` (§5.6), here with a PAT that has the `org:admin` scope:
+
+```bash
+$ curl -X PATCH https://registry.example/api/v1/publishers/acme \
+    -H "Authorization: Bearer $PAT" \
+    -H "Content-Type: application/json" \
+    -d '{"visibility": "public"}'
+```
+
+The publish over HTTP:
 
 ```http
 POST /api/v1/nodes/acme/r128-meter/versions HTTP/1.1

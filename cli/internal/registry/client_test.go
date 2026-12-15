@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -195,12 +196,26 @@ func TestClient_GetMe_RequiresToken(t *testing.T) {
 	}
 }
 
+// meBody is the response body of GET /v1/me in registry-api.md §6.
+const meBody = `{
+  "id": "0b0f7c1e-3d0a-4c58-9b1e-2f5d6a7b8c9d",
+  "github_login": "octocat",
+  "name": "The Octocat",
+  "email": "octocat@example.com",
+  "image": "https://avatars.example/u/1",
+  "created_at": "2026-03-01T09:00:00.000Z",
+  "auth": {
+    "source": "pat",
+    "scopes": ["publish:write"]
+  }
+}`
+
 func TestClient_GetMe_PassesBearer(t *testing.T) {
 	c, _ := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Bearer s3cret" {
 			t.Errorf("Authorization = %q", r.Header.Get("Authorization"))
 		}
-		_, _ = w.Write([]byte(`{"username":"alice","publishers":["acme"]}`))
+		_, _ = w.Write([]byte(meBody))
 	}))
 	c.SetToken("s3cret")
 	if !c.Authenticated() {
@@ -210,8 +225,17 @@ func TestClient_GetMe_PassesBearer(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetMe: %v", err)
 	}
-	if me.Username != "alice" {
-		t.Errorf("username = %q", me.Username)
+	want := registry.Me{
+		ID:          "0b0f7c1e-3d0a-4c58-9b1e-2f5d6a7b8c9d",
+		GitHubLogin: "octocat",
+		Name:        "The Octocat",
+		Email:       "octocat@example.com",
+		Image:       "https://avatars.example/u/1",
+		CreatedAt:   "2026-03-01T09:00:00.000Z",
+		Auth:        registry.MeAuth{Source: "pat", Scopes: []string{"publish:write"}},
+	}
+	if !reflect.DeepEqual(*me, want) {
+		t.Errorf("GetMe = %+v, want %+v", *me, want)
 	}
 }
 

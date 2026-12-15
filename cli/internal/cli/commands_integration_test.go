@@ -368,7 +368,7 @@ func TestLogin_HappyPathSavesCredentials(t *testing.T) {
 		if r.Header.Get("Authorization") != "Bearer my-pat-token" {
 			t.Errorf("auth header = %q", r.Header.Get("Authorization"))
 		}
-		_, _ = w.Write([]byte(`{"username":"alice","display_name":"Alice","publishers":["acme"]}`))
+		_, _ = w.Write([]byte(`{"id":"0b0f7c1e-3d0a-4c58-9b1e-2f5d6a7b8c9d","github_login":"alice","name":"Alice","email":"alice@example.com","image":null,"created_at":"2026-03-01T09:00:00.000Z","auth":{"source":"pat","scopes":["publish:write"]}}`))
 	}))
 	defer srv.Close()
 
@@ -426,7 +426,7 @@ func TestLogin_BadTokenReturnsError(t *testing.T) {
 
 func TestLogin_TokenFlagSkipsPrompt(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_, _ = w.Write([]byte(`{"username":"bob"}`))
+		_, _ = w.Write([]byte(`{"id":"0b0f7c1e-3d0a-4c58-9b1e-2f5d6a7b8c9d","github_login":"bob","name":"Bob","email":"bob@example.com","image":null,"created_at":"2026-03-01T09:00:00.000Z","auth":{"source":"pat","scopes":["publish:write"]}}`))
 	}))
 	defer srv.Close()
 
@@ -438,7 +438,27 @@ func TestLogin_TokenFlagSkipsPrompt(t *testing.T) {
 		t.Fatalf("login: %v", err)
 	}
 	if !strings.Contains(stdout, "authenticated as bob") {
-		t.Errorf("expected username in output, got: %s", stdout)
+		t.Errorf("expected github_login in output, got: %s", stdout)
+	}
+}
+
+// github_login is one operator's field: a registry with another sign-in
+// answers /v1/me without it.
+func TestLogin_ResponseWithoutGitHubLogin(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"id":"0b0f7c1e-3d0a-4c58-9b1e-2f5d6a7b8c9d","auth":{"source":"pat","scopes":["publish:write"]}}`))
+	}))
+	defer srv.Close()
+
+	t.Setenv("AIRCHAIN_REGISTRY_URL", srv.URL)
+	t.Setenv("AIRCHAIN_CREDENTIALS", filepath.Join(t.TempDir(), "c.toml"))
+
+	stdout, _, err := runRoot(t, "login", "--token", "mytoken", "--insecure")
+	if err != nil {
+		t.Fatalf("login: %v", err)
+	}
+	if !strings.Contains(stdout, "token validated on ") {
+		t.Errorf("expected 'token validated on', got: %s", stdout)
 	}
 }
 

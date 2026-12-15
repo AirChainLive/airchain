@@ -1252,11 +1252,12 @@ a badge.
 
 | Value | Description |
 |---|---|
-| `public` | Default. Anyone can browse the publisher and its nodes via the website and the JSON API. The OCI proxy still gates `commercial` and `unspecified` nodes behind a licence token. |
-| `private` | Publisher and its nodes are hidden from anonymous and unauthenticated browse. The publisher's members, and holders of a licence token the publisher minted, see the publisher; everyone else gets a 404 (registry-api.md §2.1). |
+| `public` | Anyone can browse the publisher and its nodes via the website and the JSON API. The OCI proxy still gates `commercial` and `unspecified` nodes behind a licence token. |
+| `private` | Default for a new publisher. Publisher and its nodes are hidden from anonymous and unauthenticated browse. The publisher's members, and holders of a licence token the publisher minted, see the publisher; everyone else gets a 404 (registry-api.md §2.1). |
 
-The open reference set publishes `example` as `visibility: public`. Authors of new publishers default to `public` unless they have
-a specific reason to hide.
+For others to see a new publisher's nodes, an admin of the publisher sets
+`visibility` to `public` (registry-api.md §5.6). The open reference set
+publishes `example` as `visibility: public`.
 
 ---
 
