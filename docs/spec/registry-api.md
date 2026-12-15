@@ -779,7 +779,7 @@ Content-Type: application/json
 
 The request takes a session; a PAT is refused with `403 FORBIDDEN` (§3.2). `name` is the publisher slug: 2 to 39 characters, lower-case letters, digits and hyphens, starting with a letter. `display_name` is required.
 
-The creating user becomes the publisher's `owner`. The publisher is created `private` (§2.1). A registry decides which slugs a user may claim and how a requester proves control of the namespace behind one (an identity-provider organisation, a domain), and MAY take further fields in the body for it. Appendix B gives one operator's rules.
+The creating user becomes the publisher's `owner`. The publisher is created `private` (§2.1) and not verified (§11). A registry decides which slugs a user may claim and how a requester proves control of the namespace behind one (an identity-provider organisation, a domain), and MAY take further fields in the body for it. Appendix B gives one operator's rules.
 
 Returns `201 Created`:
 
@@ -1306,9 +1306,9 @@ and a self-serve verification request queue.
 
 **Verification.** A publisher is verified when the registry has checked
 it against the published verification criteria (§11.7), which are open to
-every publisher. The check is the approval of a verification request
-(§11.5), or one a registry makes when the publisher is created (§5.4;
-Appendix B gives one operator's). `verified` is `true` from then on.
+every publisher. A new publisher is not verified. `verified` becomes
+`true` when the registry operator approves a verification request
+(§11.5), and in no other way.
 
 **Publishing a commercial node requires a verified publisher.** A registry
 MUST refuse to publish a node manifest whose `metadata.license.kind` is
@@ -2302,7 +2302,7 @@ The session cookie is `__Secure-authjs.session-token` (`authjs.session-token` ov
 
 **Users (§5.5, §6).** A `username` is a GitHub login, compared without regard to case. `/v1/me` and the operator responses of §11.5 and §13.5 carry it as `github_login`.
 
-**Publishers and names (§2, §5.4).** A publisher can be backed by a GitHub organisation. `POST /v1/publishers` takes an optional `github_org`. When it is given, the server requires the user to be a member of that organisation, checked with the user's GitHub grant when the publisher is created, and refuses the request with `403 FORBIDDEN` when the user is not a member or the check cannot be made. A publisher created with a `github_org` that passed this check is created with `verified: true` (§11). A publisher created without one names no organisation and is not verified. Publisher list and detail (§4.7) carry `github_org`. A name is reserved forever once a version is published under it; a yank does not free it. A publisher that hosts its own registry can publish under its slug here to hold it.
+**Publishers and names (§2, §5.4).** A publisher can be backed by a GitHub organisation. `POST /v1/publishers` takes an optional `github_org`. When it is given, the server requires the user to be a member of that organisation, checked with the user's GitHub grant when the publisher is created, and refuses the request with `403 FORBIDDEN` when the user is not a member or the check cannot be made. The check proves control of the namespace, the first criterion of §11.7. It does not verify the publisher: that takes the approval of a verification request (§11.5). A publisher created without a `github_org` names no organisation. Publisher list and detail (§4.7) carry `github_org`. A name is reserved forever once a version is published under it; a yank does not free it. A publisher that hosts its own registry can publish under its slug here to hold it.
 
 **Unlisted nodes.** A publisher can mark a node unlisted on the website's manage page. An unlisted node is left out of the node list, search, tags, statistics and activity, and its detail, version manifest and resolve answer as unknown, for everyone but the publisher's members. Its manifest download stays reachable by its exact URL. This API has no field for it.
 
