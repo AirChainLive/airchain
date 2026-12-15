@@ -755,7 +755,7 @@ spec:
   role: generator
   provisioning:
     type: container
-    image: ghcr.io/airchainlive/test-pattern:0.1.0
+    image: airchain.live/example/test-pattern:0.1.0
     platforms:
       - linux/amd64
       - linux/arm64
@@ -888,7 +888,7 @@ spec:
 
 Reading it:
 
-- `metadata.manifestVersion: '0.1'` is the gate. `ref` is `<publisher>/<name>`. `metadata.image.ref` is the canonical reference a registry's OCI proxy resolves, and `spec.provisioning.image` is the wire reference the runtime pulls. The two differ here. `spec.provisioning.user` is the uid and gid the image runs as, to which the runtime gives access to the MXL Domain.
+- `metadata.manifestVersion: '0.1'` is the gate. `ref` is `<publisher>/<name>`. `metadata.image.ref` is the canonical reference a registry's OCI proxy resolves, and `spec.provisioning.image` is the wire reference the runtime pulls. Here the wire reference is the canonical one with a registry host, `airchain.live`, in front. `spec.provisioning.user` is the uid and gid the image runs as, to which the runtime gives access to the MXL Domain.
 - `spec.role: generator`: the node creates its content itself, so it declares outputs and no input (section 1.1). Each output is one MXL flow of a registered type (section 4.1), and the type fixes the sample format: `video/v210` is 10-bit 4:2:2, `audio/float32` is 32-bit float. `constraints` are capability, not configuration (section 3.4): two widths, two heights and four frame rates on `video_out`, and 48 kHz with two channels on `audio_out`.
 - Neither port carries a `flowDefinition`. The template is where a node states what it fixes in a flow beyond the type (section 4.3), and this manifest states nothing there. The raster and the rate of the video flow are left to the settings `width`, `height` and `frame_rate`, and the id of each flow comes from the runtime (section 3.2).
 - `spec.config` holds four settings. Each has a `default`, so a chain file sets only the ones it changes. `width` and `height` are integers with a `range` and a `unit`, `frame_rate` is an `enum` of numbers, and `pattern` is an integer, the number of the pattern in the GStreamer test source. `spec.ui.config.layout` groups the four for presentation and defines none of them. The tone has no setting: the node writes one tone, and `metadata.description` says which.

@@ -5,7 +5,7 @@ Test Pattern (SMPTE bars and tone)
   publisher:  example
   apiVersion: airchain.io/v1
   manifest:   v0.1
-  provision:  container — ghcr.io/airchainlive/test-pattern:0.1.0
+  provision:  container — airchain.live/example/test-pattern:0.1.0
   entitlement: none
   License: Free — Apache-2.0. A GStreamer pipeline of open-source components: the MXL plugin of the dmf-mxl/mxl project and Apache-2.0 NMOS elements. No runtime entitlement; no commercial restrictions.
 

@@ -60,7 +60,7 @@ spec:
   role: sink
   provisioning:
     type: container
-    image: ghcr.io/airchainlive/file-record:0.1.0
+    image: airchain.live/example/file-record:0.1.0
     platforms:
       - linux/amd64
       - linux/arm64

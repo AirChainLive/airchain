@@ -388,16 +388,51 @@ done
 omit `--push` to keep the build local (single-arch only: `docker load`
 does not support multi-arch manifests).
 
-## Publishing to ghcr.io
+## Publishing the images
+
+The `images` workflow builds and checks the four images and pushes none of
+them. Publishing is a step of its own: it pushes the images to the registry
+at `airchain.live` under the publisher `example`. An image carries the name
+of its node, `airchain.live/example/<node>:<version>`, which is the
+`spec.provisioning.image` of the node's manifest. The
+[quickstart](../examples/quickstart/) does not pull them: it builds its
+images locally.
+
+A push goes to the registry's OCI endpoint, `/v2`
+([registry-api.md §12.3](../docs/spec/registry-api.md#123-push)). It needs a
+personal access token with the `publish:write` scope, from a user who may
+publish under `example`. The edge in front of `airchain.live` limits the
+size of one request, so a layer over about 95 MB is pushed in chunks.
+[`regctl`](https://regclient.org/cli/regctl/) does this once the registry's
+blob settings are set. With the builder of the section above:
 
 ```bash
-echo "${GHCR_PAT}" | docker login ghcr.io -u <github-user> --password-stdin
+echo "${AIRCHAIN_PAT}" | regctl registry login airchain.live -u <user> --pass-stdin
+regctl registry set airchain.live --blob-max 67108864 --blob-chunk 67108864
+
+for node in test-pattern file-loop file-playlist file-record; do
+  docker buildx build \
+    --platform linux/amd64,linux/arm64 \
+    --target ${node} \
+    --output type=oci,dest=${node}.tar \
+    docker
+  regctl image import airchain.live/example/${node}:0.1.0 ${node}.tar
+done
 ```
 
-The PAT needs the `write:packages` scope. After the first push, set the
-package visibility to **public** in the GitHub UI (Packages > Settings)
-so that `docker pull ghcr.io/airchainlive/<node>:0.1.0` works
-without auth.
+Both settings are in bytes. A layer larger than `--blob-max` goes up in
+chunks of `--blob-chunk`, 64 MiB here; by default `regctl` sends every
+layer in one request. The registry reads the token and ignores the user
+name.
+
+Push an image before its manifest is published: the registry records the
+image's digest with the version it publishes
+([registry-api.md §5.1](../docs/spec/registry-api.md#51-publish-a-new-version)).
+A pull answers `404` until the node is published, and, for anyone outside
+the publisher, until the publisher is `public`
+([§2.1](../docs/spec/registry-api.md#21-visibility)). The four nodes are
+`free`, so `docker pull airchain.live/example/<node>:0.1.0` then works
+without a login.
 
 ## Running
 

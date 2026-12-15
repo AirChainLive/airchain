@@ -63,7 +63,7 @@ spec:
   role: generator
   provisioning:
     type: container
-    image: ghcr.io/airchainlive/test-pattern:0.1.0
+    image: airchain.live/example/test-pattern:0.1.0
     platforms:
       - linux/amd64
       - linux/arm64
