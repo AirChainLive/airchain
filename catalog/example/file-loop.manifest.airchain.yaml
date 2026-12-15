@@ -65,7 +65,7 @@ spec:
   role: source
   provisioning:
     type: container
-    image: ghcr.io/airchainlive/file-loop:0.1.0
+    image: airchain.live/example/file-loop:0.1.0
     platforms:
       - linux/amd64
       - linux/arm64

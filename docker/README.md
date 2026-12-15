@@ -15,12 +15,12 @@ and its NMOS APIs (IS-04 Node API, IS-05 Connection API) on port 3212. A
 platform pushes the settings with one `PUT`, then takes each flow live over
 IS-05.
 
-| Target          | Image                                      | Pipeline                                              | NMOS resources                     |
-| --------------- | ------------------------------------------ | ----------------------------------------------------- | ---------------------------------- |
-| `test-pattern`  | `ghcr.io/airchainlive/test-pattern:0.1.0`  | `videotestsrc` and `audiotestsrc` into two `nmossink` | Senders `video_out`, `audio_out`   |
-| `file-loop`     | `ghcr.io/airchainlive/file-loop:0.1.0`     | one file, played again and again, into `nmossink`     | Sender `video_out`                 |
-| `file-playlist` | `ghcr.io/airchainlive/file-playlist:0.1.0` | a JSON playlist of files into `nmossink`              | Sender `video_out`                 |
-| `file-record`   | `ghcr.io/airchainlive/file-record:0.1.0`   | two `nmossrc` into H.264, AAC and an MP4 or MKV file  | Receivers `video_in`, `audio_in`   |
+| Target          | Image                                       | Pipeline                                              | NMOS resources                   |
+| --------------- | ------------------------------------------- | ----------------------------------------------------- | -------------------------------- |
+| `test-pattern`  | `airchain.live/example/test-pattern:0.1.0`  | `videotestsrc` and `audiotestsrc` into two `nmossink` | Senders `video_out`, `audio_out` |
+| `file-loop`     | `airchain.live/example/file-loop:0.1.0`     | one file, played again and again, into `nmossink`     | Sender `video_out`               |
+| `file-playlist` | `airchain.live/example/file-playlist:0.1.0` | a JSON playlist of files into `nmossink`              | Sender `video_out`               |
+| `file-record`   | `airchain.live/example/file-record:0.1.0`   | two `nmossrc` into H.264, AAC and an MP4 or MKV file  | Receivers `video_in`, `audio_in` |
 
 | Path                 | What it is                                                                 |
 | -------------------- | -------------------------------------------------------------------------- |
@@ -390,7 +390,8 @@ which fails unless the flows go live and the recording grows and plays.
 ## Multi-arch (linux/amd64 + linux/arm64)
 
 The Debian and Ubuntu bases, vcpkg, Conan Center and the Rust toolchain
-all support both architectures. Build a multi-arch manifest with `buildx`:
+all support both architectures. Build multi-arch images with `buildx`,
+each into an OCI archive, `<node>.tar`:
 
 ```bash
 docker buildx create --name airchain-builder --use   # one-time
@@ -400,26 +401,53 @@ for node in test-pattern file-loop file-playlist file-record; do
   docker buildx build \
     --platform linux/amd64,linux/arm64 \
     --target ${node} \
-    -t ghcr.io/airchainlive/${node}:0.1.0 \
-    --push \
+    --output type=oci,dest=${node}.tar \
     docker
 done
 ```
 
-`buildx --push` writes the multi-arch manifest directly to the registry;
-omit `--push` to keep the build local (single-arch only: `docker load`
-does not support multi-arch manifests).
+## Publishing the images
 
-## Publishing to ghcr.io
+The `images` workflow builds and checks the four images and pushes none of
+them. Publishing is a step of its own: it pushes the images to the registry
+at `airchain.live` under the publisher `example`. An image carries the name
+of its node, `airchain.live/example/<node>:<version>`, which is the
+`spec.provisioning.image` of the node's manifest. The
+[quickstart](../examples/quickstart/) does not pull them: it builds its
+images locally.
+
+A push goes to the registry's OCI endpoint, `/v2`
+([registry-api.md §12.3](../docs/spec/registry-api.md#123-push)). It needs a
+personal access token with the `publish:write` scope, from a user who may
+publish under `example`. The edge in front of `airchain.live` limits the
+size of one request, so a layer over about 95 MB is pushed in chunks.
+[`regctl`](https://regclient.org/cli/regctl/) does this once the registry's
+blob settings are set. With the archives of the section above:
 
 ```bash
-echo "${GHCR_PAT}" | docker login ghcr.io -u <github-user> --password-stdin
+echo "${AIRCHAIN_PAT}" | regctl registry login airchain.live -u <user> --pass-stdin
+regctl registry set airchain.live --blob-max 67108864 --blob-chunk 67108864
+
+for node in test-pattern file-loop file-playlist file-record; do
+  regctl image import airchain.live/example/${node}:0.1.0 ${node}.tar
+done
 ```
 
-The PAT needs the `write:packages` scope. After the first push, set the
-package visibility to **public** in the GitHub UI (Packages > Settings)
-so that `docker pull ghcr.io/airchainlive/<node>:0.1.0` works
-without auth.
+Both settings are in bytes. A layer larger than `--blob-max` goes up in
+chunks of `--blob-chunk`, 64 MiB here; by default `regctl` sends every
+layer in one request. The registry reads the token and ignores the user
+name.
+
+Push an image before its manifest is published: the registry records the
+image's digest with the version it publishes
+([registry-api.md §5.1](../docs/spec/registry-api.md#51-publish-a-new-version)).
+Until the node is published and its publisher is `public`, a pull from
+outside the publisher is asked for a login and opens nothing
+([§12.1](../docs/spec/registry-api.md#121-pull)). The four nodes are
+`free`, so their `downloads` starts as `public`
+([§2.1](../docs/spec/registry-api.md#21-visibility-and-downloads)), and
+`docker pull airchain.live/example/<node>:0.1.0` then works without a
+login.
 
 ## Running
 

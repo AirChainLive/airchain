@@ -206,7 +206,7 @@ life.
 | Field | Type | Required | Notes |
 |---|---|---|---|
 | `spec.provisioning.type` | enum | **yes** | `container` only. A transport crossing (an ST 2110 receiver or sender, an SRT gateway) is a node provisioned as a container. A slot in a platform's own pool of sources or outputs is not a node and has no manifest. |
-| `spec.provisioning.image` | string | **yes** | Wire image reference the runtime pulls for the main container, the one that reads and writes MXL: `registry/repo:tag` or `registry/repo@sha256:<digest>`. A tag or digest is required. `ghcr.io/airchainlive/test-pattern:0.1.0`. |
+| `spec.provisioning.image` | string | **yes** | Wire image reference the runtime pulls for the main container, the one that reads and writes MXL: `registry/repo:tag` or `registry/repo@sha256:<digest>`. A tag or digest is required. `airchain.live/example/test-pattern:0.1.0`. |
 | `spec.provisioning.sidecars` | array of object | optional | Every other container of the node. See `spec.provisioning.sidecars[]`. |
 | `spec.provisioning.platforms` | array of string | optional | OCI platforms every image of the node is published for, pattern `^[a-z0-9]+/[a-z0-9_]+$`, unique. Default `[linux/amd64]`. `[linux/amd64, linux/arm64]`. |
 | `spec.provisioning.user` | string | optional | Numeric `uid` or `uid:gid` the main container runs as, pattern `^[0-9]+(:[0-9]+)?$`. Numeric only: a named `USER` cannot be mapped to file permissions on the MXL Domain, to which the runtime gives this user access. Non-root recommended. `"1000:1000"`. |
