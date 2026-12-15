@@ -467,6 +467,19 @@ error: airchain file lacks metadata a registry requires on a published airchain;
 The CLI computes the manifest digest of the file it sent and warns when
 the registry's `manifest_digest` differs.
 
+A new publisher is `private`: a document published under it is visible to
+the publisher's members and to holders of licence tokens it minted, and
+answers `404` to everyone else. The CLI has no command for this setting.
+An admin of the publisher makes it public through the registry API
+(registry-api.md §5.6), with a token that has the `org:admin` scope:
+
+```sh
+$ curl -X PATCH https://registry.example/api/v1/publishers/acme \
+    -H "Authorization: Bearer $PAT" \
+    -H "Content-Type: application/json" \
+    -d '{"visibility": "public"}'
+```
+
 A registry refuses a `commercial` node from a publisher that is not
 verified (registry-api.md §11). On `409 Conflict` (version collision)
 the CLI surfaces a "bump your manifest version" hint. On a `409` that

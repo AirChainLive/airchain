@@ -827,7 +827,7 @@ paths:
       tags: [publishers]
       operationId: createPublisher
       summary: Create a publisher (registry-api.md §5.4).
-      description: Takes a session; a PAT is refused. The creating user becomes the publisher's `owner`.
+      description: Takes a session; a PAT is refused. The creating user becomes the publisher's `owner`. The publisher is created `private` (registry-api.md §2.1).
       security:
         - sessionCookie: []
       requestBody:
@@ -2295,7 +2295,7 @@ components:
       enum: [community, verified, enterprise]
     Visibility:
       type: string
-      description: Who can see a publisher and its nodes (registry-api.md §2.1).
+      description: Who can see a publisher and its nodes (registry-api.md §2.1). A new publisher is `private`.
       enum: [public, private]
     MemberRole:
       type: string

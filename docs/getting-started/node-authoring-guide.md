@@ -1303,6 +1303,11 @@ are published, objective and the same for every publisher
 
 The `tier` is also separate from the publisher's `visibility`
 (`public` / `private`), which controls who can see the publisher's nodes.
+A new publisher is `private`: its nodes are visible to its members and to
+holders of licence tokens it minted, and to nobody else. To open them to
+everyone, an admin of the publisher sets `visibility` to `public` with
+`PATCH /v1/publishers/<publisher>`
+([`registry-api.md` §5.6](../spec/registry-api.md#56-update-a-publisher)).
 
 #### Requesting verified status
 
@@ -1362,6 +1367,10 @@ The workflow for adding a node to a registry:
    [tutorial, Step 9](./tutorial-build-your-first-node.md#step-9-publish-for-real)).
    Vendors publish their own manifests through the registry API; the
    airchain repository's `catalog/` holds only the open reference set.
+
+5. **Make the publisher public**, if it is new. A new publisher is
+   `private`, and others cannot see its nodes until its `visibility` is
+   `public` (§6.2; the tutorial's Step 9 has the request).
 
 ---
 
