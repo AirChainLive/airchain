@@ -951,7 +951,7 @@ Quality gates by kind:
 | `license_not_set`, `commercial_license_no_contact`, `license_string_form` | `metadata.license` | not applied | not applied |
 | `no_tags` | `metadata.tags` | `metadata.tags` | `metadata.tags` |
 | `no_homepage_url` | `metadata.homepage` | `metadata.homepage` | `metadata.homepage` |
-| `displayName_trivial`, `no_long_description` | `spec.ui` | `spec.ui` | not applied: an airchain has no `spec.ui` |
+| `displayName_trivial`, `displayName_matches_name`, `no_long_description` | `spec.ui` | `spec.ui` | not applied: an airchain has no `spec.ui` |
 | `image_ref_mutable_tag`, `health_no_endpoints`, `no_health_block`, `no_examples` | applied | not applied | not applied |
 | `subchain_unpinned_ref` | not applied | `spec.nodes[].ref`, `spec.subchains[].ref` | not applied |
 | `airchain_unpinned_ref` | not applied | not applied | `spec.nodes[].ref`, `spec.subchains[].ref`, and the same two lists in each `spec.definitions.subchains` entry |
@@ -1190,7 +1190,7 @@ envelope shown in §10.3.
 | Code | Rule | Rationale |
 |---|---|---|
 | `description_too_short` | `metadata.description` ≥ 80 characters | Search and detail pages need real prose to surface a node usefully; one-liner descriptions starve discovery. |
-| `displayName_trivial` | `spec.ui.displayName` is set, distinct from `metadata.name` (case- and punctuation-insensitive), distinct from `metadata.publisher`, and ≥ 3 Levenshtein edits away from `metadata.name` | A title-cased copy of `name` adds no UI value; require an actual human-readable label. |
+| `displayName_trivial` | `spec.ui.displayName` is set, is not the same string as `metadata.name`, and is distinct from `metadata.publisher` (case- and punctuation-insensitive) | People read this label; a slug is written for machines. |
 | `license_not_set` | `metadata.license` is present and (object form) `metadata.license.kind` ∈ `{free, commercial, unspecified}` | Downstream consumers (runtime UIs, registries) need a deterministic licensing posture per node. The SPDX-string form counts as "set" but emits a `license_string_form` warning (§10.2). |
 | `commercial_license_no_contact` | When `metadata.license.kind == "commercial"`, `metadata.license.contact` is non-empty | Commercial nodes require a route for licensing inquiries; an empty contact field is a publishing oversight. |
 | `image_ref_mutable_tag` | When `metadata.image.ref` is set, it carries a tag and the tag portion (after `:`) matches `^\d+\.\d+\.\d+(-[A-Za-z0-9.-]+)?$` (semver shape; pre-release allowed) | Mutable tags (`:latest`, `:main`, `:edge`) make a published version's content non-immutable, breaking caches and reproducibility. Pin a concrete version. |
@@ -1208,6 +1208,7 @@ Warnings are advisory: the CLI prints them but exits zero (unless
 | `no_homepage_url` | `metadata.homepage` missing. Recommended so consumers can find docs / source. |
 | `no_tags` | `metadata.tags` missing or empty. Recommended so the node surfaces in registry search. |
 | `no_long_description` | `spec.ui.longDescription` missing. Recommended for richer node detail pages. |
+| `displayName_matches_name` | `spec.ui.displayName` is `metadata.name` written out, such as `Test Pattern` for `test-pattern`: the same apart from case, spaces and punctuation, or fewer than 3 Levenshtein edits away. Recommended to say more, such as `Test Pattern (SMPTE bars and tone)`. |
 | `no_health_block` | `spec.health` absent entirely. Recommended so the orchestrator has a liveness/readiness contract. |
 | `license_string_form` | `metadata.license` is the SPDX-string form (e.g. `"Apache-2.0"`), which names only the source licence. Use the object form `{kind: free \| commercial \| unspecified, ...}` to declare the posture. |
 | `subchain_unpinned_ref` | Sub-chains only: an inner node or nested sub-chain ref whose specifier is wider than a patch range (`^` or `@latest`). The sub-chain would expand differently over time. |
