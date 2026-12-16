@@ -499,6 +499,8 @@ $ airchain preview --audio b3bb5be7-9fe9-4324-a5bb-4c70e1084449
 $ airchain preview --domain /tmp/my-domain <flow-id>
 ```
 
+Close the window or press Ctrl-C to end the preview. Both exit `0`.
+
 The command shells out to `gst-launch-1.0` with the `gst-mxl-rs` plugin
 of the dmf-mxl/mxl project, and to `mxl-info` for `--list`. Both are
 found on `PATH`. When one is missing, the CLI prints where to get it

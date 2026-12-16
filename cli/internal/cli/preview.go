@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"io"
@@ -21,6 +22,12 @@ const (
 	gstLaunchBin = "gst-launch-1.0"
 	mxlInfoBin   = "mxl-info"
 )
+
+// windowClosedMsgs are the texts of the error a GStreamer video sink
+// posts when the user closes its window. The X11 sinks (xvimagesink,
+// ximagesink) and the macOS sink use the first, the OpenGL sink
+// (glimagesink) the second.
+var windowClosedMsgs = []string{"Output window was closed", "Quit requested"}
 
 // installDocsURL points to the README for the dmf-mxl/mxl + gst-mxl-rs
 // install path. We point users at upstream — MXL is community-owned
@@ -60,6 +67,8 @@ Examples:
 
   # Different MXL domain (overrides $MXL_DOMAIN and ~/.airchain/mxl-domain):
   airchain preview --domain /tmp/my-domain <flow-id>
+
+Close the window or press Ctrl-C to end the preview. Both exit 0.
 
 MXL domain resolution (highest priority first):
   1. --domain flag
@@ -169,7 +178,8 @@ func runMXLList(ctx context.Context, stdout, stderr io.Writer, domain string) er
 // runPreviewWindow shells out to gst-launch-1.0 with an mxlsrc-based
 // pipeline. We compose two pipeline shapes — video and audio — and
 // keep the GStreamer process alive in the foreground; SIGINT
-// propagates via the context.
+// propagates via the context. The user ends a preview with Ctrl-C or
+// by closing its window, and both return nil.
 func runPreviewWindow(ctx context.Context, stderr io.Writer, domain, flowID string, audio bool) error {
 	if err := requireBinary(gstLaunchBin); err != nil {
 		fmt.Fprintln(stderr, err)
@@ -206,17 +216,29 @@ func runPreviewWindow(ctx context.Context, stderr io.Writer, domain, flowID stri
 	}
 
 	fmt.Fprintf(stderr, "→ gst-launch-1.0 %s\n", strings.Join(args, " "))
-	fmt.Fprintln(stderr, "  (Ctrl-C to exit)")
+	if audio {
+		fmt.Fprintln(stderr, "  (Ctrl-C to exit)")
+	} else {
+		fmt.Fprintln(stderr, "  (close the window or press Ctrl-C to exit)")
+	}
 
+	filter := &closedWindowFilter{out: stderr}
 	cmd := exec.CommandContext(ctx, gstLaunchBin, args...)
 	cmd.Stdout = os.Stdout
-	cmd.Stderr = stderr
+	cmd.Stderr = filter
 
-	if err := cmd.Run(); err != nil {
+	err := cmd.Run()
+	filter.Flush()
+	if err != nil {
 		// If the context was cancelled (user Ctrl-C), don't treat that
 		// as an error from our perspective — it's the documented exit
 		// path.
 		if ctx.Err() != nil {
+			return nil
+		}
+		// Closing the window is the other documented exit path.
+		// gst-launch-1.0 exits non-zero for it.
+		if filter.closed {
 			return nil
 		}
 		// gst-launch returns non-zero for many reasons. Try to
@@ -228,6 +250,65 @@ func runPreviewWindow(ctx context.Context, stderr io.Writer, domain, flowID stri
 		return NewExit(1, "")
 	}
 	return nil
+}
+
+// closedWindowFilter passes the stderr of gst-launch-1.0 on, line by
+// line, until gst-launch-1.0 reports that the user closed the preview
+// window. It drops that report and every line after it: the debug lines
+// of the report, and the errors of the other elements, whose stream the
+// closing sink stopped. gst-launch-1.0 prints all of them as errors and
+// nothing went wrong.
+type closedWindowFilter struct {
+	out    io.Writer
+	buf    []byte
+	closed bool
+}
+
+func (f *closedWindowFilter) Write(p []byte) (int, error) {
+	f.buf = append(f.buf, p...)
+	for {
+		i := bytes.IndexByte(f.buf, '\n')
+		if i < 0 {
+			break
+		}
+		line := f.buf[:i+1]
+		f.buf = f.buf[i+1:]
+		if f.closed {
+			continue
+		}
+		if isWindowClosedReport(line) {
+			f.closed = true
+			continue
+		}
+		if _, err := f.out.Write(line); err != nil {
+			return len(p), err
+		}
+	}
+	return len(p), nil
+}
+
+// Flush passes on a last line that did not end in a newline.
+func (f *closedWindowFilter) Flush() {
+	if len(f.buf) > 0 && !f.closed && !isWindowClosedReport(f.buf) {
+		_, _ = f.out.Write(f.buf)
+	}
+	f.buf = nil
+}
+
+// isWindowClosedReport reports whether line is the error line
+// gst-launch-1.0 prints when a video sink's window was closed, such as
+// "ERROR: from element <path>: Output window was closed".
+func isWindowClosedReport(line []byte) bool {
+	s := strings.TrimRight(string(line), "\r\n")
+	if !strings.HasPrefix(s, "ERROR:") {
+		return false
+	}
+	for _, msg := range windowClosedMsgs {
+		if strings.HasSuffix(s, ": "+msg) {
+			return true
+		}
+	}
+	return false
 }
 
 // requireBinary verifies a binary is on PATH and returns a friendly
