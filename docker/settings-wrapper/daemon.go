@@ -16,14 +16,15 @@ import (
 const daemonGrace = 10 * time.Second
 
 // startDaemon starts the image's daemon and waits until the path ready
-// exists. A ready file left by an earlier run is deleted first.
+// exists. A ready file left by an earlier run is deleted first. The daemon's
+// standard output goes through a discoveryLog.
 func startDaemon(args []string, ready string, logger *log.Logger) (*process, error) {
 	if ready != "" {
 		if err := os.Remove(ready); err != nil && !os.IsNotExist(err) {
 			return nil, err
 		}
 	}
-	daemon, err := spawn(args, nil)
+	daemon, err := spawn(args, nil, &discoveryLog{out: os.Stdout, logger: logger})
 	if err != nil {
 		return nil, err
 	}

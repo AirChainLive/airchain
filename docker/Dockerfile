@@ -289,8 +289,11 @@ COPY --from=nvnmos /home/mxl/nvnmos-out/ /
 COPY --from=wrapper /out/settings-wrapper /usr/local/bin/settings-wrapper
 COPY --from=notices /home/mxl/licenses/ /usr/share/licenses/
 
+# AVAHI_COMPAT_NOWARN turns off the notice Avahi's libdns_sd prints in every
+# program that uses it. Avahi's errors still reach the log.
 ENV LD_LIBRARY_PATH=/usr/lib \
     GST_PLUGIN_PATH=/usr/lib/gstreamer-1.0 \
+    AVAHI_COMPAT_NOWARN=1 \
     RUST_LOG=info
 
 USER mxl
