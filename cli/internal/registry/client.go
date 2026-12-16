@@ -305,20 +305,25 @@ func isLoopback(host string) bool {
 
 // ----- Discovery ----------------------------------------------------
 
-// NodeListItem mirrors the items returned by /v1/nodes and /v1/search?type=node.
-// Only the fields the CLI prints are typed; the rest is ignored.
+// NodeListItem is an item of the node list (/v1/nodes, spec §4.1) or a
+// search hit (/v1/search, §4.6). A search hit has no published_at. Only
+// fields the CLI reads are typed; the rest is ignored.
 type NodeListItem struct {
-	Ref           string   `json:"ref"`
-	Publisher     string   `json:"publisher"`
-	Name          string   `json:"name"`
-	DisplayName   string   `json:"display_name"`
-	Description   string   `json:"description"`
-	Role          string   `json:"role"`
-	Tags          []string `json:"tags"`
-	LatestVersion string   `json:"latest_version"`
-	VersionsCount int      `json:"versions_count"`
-	PublishedAt   string   `json:"published_at"`
-	URL           string   `json:"url"`
+	Ref string `json:"ref"`
+	// Kind is "Node", "Subchain" or "Airchain".
+	Kind        string   `json:"kind"`
+	Publisher   string   `json:"publisher"`
+	Name        string   `json:"name"`
+	DisplayName string   `json:"display_name"`
+	Description string   `json:"description"`
+	Role        string   `json:"role"`
+	Tags        []string `json:"tags"`
+	// LatestVersion is the highest version that is not yanked. It is
+	// empty when the registry answers null: every version is yanked.
+	LatestVersion string `json:"latest_version"`
+	VersionsCount int    `json:"versions_count"`
+	PublishedAt   string `json:"published_at"`
+	URL           string `json:"url"`
 }
 
 // Pagination is the cursor envelope per spec §8.
@@ -328,48 +333,74 @@ type Pagination struct {
 	TotalCount int    `json:"total_count"`
 }
 
-// NodeListResponse wraps a paginated list of nodes.
+// NodeListResponse is a page of the node list per spec §4.1.
 type NodeListResponse struct {
 	Items      []NodeListItem `json:"items"`
 	Pagination Pagination     `json:"pagination"`
+	// Raw is the registry's answer as it came.
+	Raw json.RawMessage `json:"-"`
 }
 
-// SearchOptions covers the query knobs on /v1/search and /v1/nodes.
+// SearchResponse is a page of search hits per spec §4.6.
+type SearchResponse struct {
+	Items []NodeListItem `json:"items"`
+	// Total is the number of items in this response, not the number of
+	// matches.
+	Total   int    `json:"total"`
+	Query   string `json:"query"`
+	Offset  int    `json:"offset"`
+	HasMore bool   `json:"has_more"`
+	// NextOffset is the offset of the next page, nil when there is none.
+	NextOffset *int `json:"next_offset"`
+	// Raw is the registry's answer as it came.
+	Raw json.RawMessage `json:"-"`
+}
+
+// SearchOptions are the parameters of /v1/search the CLI sends. A zero
+// Limit and an empty Kind are left out of the request: the registry
+// then applies its default page size and searches every kind.
 type SearchOptions struct {
+	Query  string
+	Kind   string
+	Limit  int
+	Offset int
+}
+
+// ListOptions are the parameters of /v1/nodes the CLI sends. A zero
+// value is left out of the request.
+type ListOptions struct {
 	Query     string
 	Publisher string
+	Kind      string
 	Cursor    string
 	PerPage   int
 }
 
-// Search calls /v1/search?q=... per spec §4.6. If the registry returns
-// 404, callers can fall back to List with client-side filtering.
-func (c *Client) Search(opts SearchOptions) (*NodeListResponse, error) {
+// Search calls /v1/search per spec §4.6. If the registry returns 404,
+// callers can fall back to List.
+func (c *Client) Search(opts SearchOptions) (*SearchResponse, error) {
 	q := url.Values{}
 	if opts.Query != "" {
 		q.Set("q", opts.Query)
 	}
-	q.Set("type", "node")
-	if opts.Cursor != "" {
-		q.Set("cursor", opts.Cursor)
+	if opts.Kind != "" {
+		q.Set("kind", opts.Kind)
 	}
-	if opts.PerPage > 0 {
-		q.Set("per_page", strconv.Itoa(opts.PerPage))
+	if opts.Limit > 0 {
+		q.Set("limit", strconv.Itoa(opts.Limit))
 	}
-	req, err := c.newRequest(http.MethodGet, "/search?"+q.Encode(), nil)
+	q.Set("offset", strconv.Itoa(opts.Offset))
+	var out SearchResponse
+	raw, err := c.getJSON("/search?"+q.Encode(), &out)
 	if err != nil {
 		return nil, err
 	}
-	var out NodeListResponse
-	if err := c.do(req, &out); err != nil {
-		return nil, err
-	}
+	out.Raw = raw
 	return &out, nil
 }
 
-// List calls /v1/nodes?... per spec §4.1. Used as a fallback for
-// search when a registry does not serve /v1/search.
-func (c *Client) List(opts SearchOptions) (*NodeListResponse, error) {
+// List calls /v1/nodes per spec §4.1.
+func (c *Client) List(opts ListOptions) (*NodeListResponse, error) {
 	q := url.Values{}
 	if opts.Query != "" {
 		q.Set("q", opts.Query)
@@ -377,21 +408,39 @@ func (c *Client) List(opts SearchOptions) (*NodeListResponse, error) {
 	if opts.Publisher != "" {
 		q.Set("publisher", opts.Publisher)
 	}
+	if opts.Kind != "" {
+		q.Set("kind", opts.Kind)
+	}
 	if opts.Cursor != "" {
 		q.Set("cursor", opts.Cursor)
 	}
 	if opts.PerPage > 0 {
 		q.Set("per_page", strconv.Itoa(opts.PerPage))
 	}
-	req, err := c.newRequest(http.MethodGet, "/nodes?"+q.Encode(), nil)
+	var out NodeListResponse
+	raw, err := c.getJSON("/nodes?"+q.Encode(), &out)
 	if err != nil {
 		return nil, err
 	}
-	var out NodeListResponse
-	if err := c.do(req, &out); err != nil {
+	out.Raw = raw
+	return &out, nil
+}
+
+// getJSON GETs path, decodes the JSON answer into out and returns the
+// answer as it came.
+func (c *Client) getJSON(path string, out any) (json.RawMessage, error) {
+	req, err := c.newRequest(http.MethodGet, path, nil)
+	if err != nil {
 		return nil, err
 	}
-	return &out, nil
+	var raw json.RawMessage
+	if err := c.do(req, &raw); err != nil {
+		return nil, err
+	}
+	if err := json.Unmarshal(raw, out); err != nil {
+		return nil, fmt.Errorf("decode response: %w", err)
+	}
+	return raw, nil
 }
 
 // ResolveResponse mirrors /v1/resolve per spec §4.5. Kind is "Node",

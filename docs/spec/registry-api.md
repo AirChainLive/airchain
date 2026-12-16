@@ -444,6 +444,8 @@ Response:
       "publisher_display_name": "Acme",
       "publisher_tier": "community",
       "publisher_verified": false,
+      "latest_version": "0.1.1",
+      "versions_count": 1,
       "score": 0.9,
       "url": "https://registry.example/nodes/acme/compositor"
     }
@@ -456,7 +458,7 @@ Response:
 }
 ```
 
-`total` is the number of items in this response, not the number of matches. `has_more` says whether a further page exists, and `next_offset` is the `offset` to ask for next, or `null`. `publisher_verified` is `true` when `publisher_tier` is `verified`. `score` is between 0 and 1 and reflects the text match alone.
+`total` is the number of items in this response, not the number of matches. `has_more` says whether a further page exists, and `next_offset` is the `offset` to ask for next, or `null`. `publisher_verified` is `true` when `publisher_tier` is `verified`. `score` is between 0 and 1 and reflects the text match alone. `latest_version` and `versions_count` have the meaning of the node list's fields of the same name (§4.1).
 
 ### 4.7 Publishers
 

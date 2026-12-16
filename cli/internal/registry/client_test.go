@@ -73,54 +73,61 @@ func TestNew_AllowsInsecureHTTPWithFlag(t *testing.T) {
 }
 
 func TestClient_Search_HappyPath(t *testing.T) {
+	const answer = `{
+		"items":[
+			{"ref":"acme/compositor","kind":"Node","publisher":"acme","name":"compositor",
+			 "display_name":"Acme Compositor","description":"GPU compositor.",
+			 "latest_version":"0.1.1","versions_count":3,"tags":["video"],"role":"transform"}
+		],
+		"total":1,"query":"compositor","offset":20,"has_more":true,"next_offset":21
+	}`
 	c, _ := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/api/v1/search" {
 			t.Errorf("expected /api/v1/search, got %s", r.URL.Path)
 		}
-		if r.URL.Query().Get("q") != "compositor" {
-			t.Errorf("expected q=compositor, got %s", r.URL.RawQuery)
+		if got, want := r.URL.RawQuery, "kind=Node&limit=1&offset=20&q=compositor"; got != want {
+			t.Errorf("query = %s, want %s", got, want)
 		}
 		if got := r.Header.Get("Accept"); got != "application/json" {
 			t.Errorf("Accept header = %q", got)
 		}
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{
-			"items":[
-				{"ref":"acme/compositor","publisher":"acme","name":"compositor",
-				 "display_name":"Acme Compositor","description":"GPU compositor.",
-				 "latest_version":"0.1.1","tags":["video"],"role":"transform"}
-			],
-			"pagination":{"next_cursor":"abc","total_count":1}
-		}`))
+		_, _ = w.Write([]byte(answer))
 	}))
-	got, err := c.Search(registry.SearchOptions{Query: "compositor", PerPage: 20})
+	got, err := c.Search(registry.SearchOptions{Query: "compositor", Kind: "Node", Limit: 1, Offset: 20})
 	if err != nil {
 		t.Fatalf("Search: %v", err)
 	}
-	if len(got.Items) != 1 || got.Items[0].Ref != "acme/compositor" {
-		t.Errorf("unexpected items: %+v", got.Items)
+	if len(got.Items) != 1 {
+		t.Fatalf("unexpected items: %+v", got.Items)
 	}
-	if got.Pagination.NextCursor != "abc" {
-		t.Errorf("expected next_cursor=abc, got %q", got.Pagination.NextCursor)
+	if it := got.Items[0]; it.Ref != "acme/compositor" || it.Kind != "Node" || it.LatestVersion != "0.1.1" || it.VersionsCount != 3 {
+		t.Errorf("unexpected item: %+v", it)
+	}
+	if !got.HasMore || got.NextOffset == nil || *got.NextOffset != 21 {
+		t.Errorf("has_more = %v, next_offset = %v, want true and 21", got.HasMore, got.NextOffset)
+	}
+	if string(got.Raw) != answer {
+		t.Errorf("Raw = %s, want the answer as it came", got.Raw)
 	}
 }
 
-func TestClient_List_PassesPublisherAndCursor(t *testing.T) {
+func TestClient_List_SendsItsParameters(t *testing.T) {
 	c, _ := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/api/v1/nodes" {
 			t.Errorf("path = %s", r.URL.Path)
 		}
-		q := r.URL.Query()
-		if q.Get("publisher") != "acme" {
-			t.Errorf("publisher = %s", q.Get("publisher"))
+		if got, want := r.URL.RawQuery, "cursor=tok123&kind=Airchain&per_page=5&publisher=acme&q=news"; got != want {
+			t.Errorf("query = %s, want %s", got, want)
 		}
-		if q.Get("cursor") != "tok123" {
-			t.Errorf("cursor = %s", q.Get("cursor"))
-		}
-		_, _ = w.Write([]byte(`{"items":[],"pagination":{"next_cursor":""}}`))
+		_, _ = w.Write([]byte(`{"items":[],"pagination":{"next_cursor":"abc"}}`))
 	}))
-	if _, err := c.List(registry.SearchOptions{Publisher: "acme", Cursor: "tok123"}); err != nil {
+	got, err := c.List(registry.ListOptions{Query: "news", Publisher: "acme", Kind: "Airchain", Cursor: "tok123", PerPage: 5})
+	if err != nil {
 		t.Fatalf("List: %v", err)
+	}
+	if got.Pagination.NextCursor != "abc" {
+		t.Errorf("next_cursor = %q, want abc", got.Pagination.NextCursor)
 	}
 }
 

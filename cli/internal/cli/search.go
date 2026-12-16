@@ -4,177 +4,206 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"strings"
 
 	"github.com/spf13/cobra"
 
 	"github.com/AirChainLive/airchain/cli/internal/registry"
+	"github.com/AirChainLive/airchain/cli/internal/validate"
+)
+
+// The ranges of limit and offset on /v1/search (registry-api.md §4.6).
+const (
+	searchDefaultLimit = 20
+	searchMaxLimit     = 50
+	searchMaxOffset    = 10000
 )
 
 func newSearchCmd() *cobra.Command {
 	var registryURL string
 	var insecure bool
 	var asJSON bool
+	var kind string
 	var limit int
-	var allowFallback bool
+	var offset int
 	var noFallback bool
 
 	c := &cobra.Command{
 		Use:           "search <query>",
-		Short:         "Search the airchain registry for nodes",
+		Short:         "Search the registry for nodes, sub-chains and airchains",
 		SilenceErrors: true,
-		Long: `Search calls /api/v1/search?q=<query> on the configured registry
-and prints a table of matching nodes (publisher/name, latest version,
-trimmed description). The default page size is 20; pass --limit to
-adjust (1–100 per spec §4.1).
+		Long: `Search sends the query to /api/v1/search on the configured registry
+(registry-api §4.6) and prints one row per hit: ref, kind, latest
+version and description. It searches nodes, sub-chains and airchains,
+and KIND says which one a hit is: Node, Subchain or Airchain. --kind
+restricts the search to one of them.
 
-Pagination: search returns a next_cursor when more results are
-available. search prints up to --limit results from the first page,
-followed by the next_cursor value when there are more.
+The registry matches the query against name, display name, description
+and tags. A query of several words, quoted as one argument, finds the
+documents that match every word. The query can carry the inline filters
+of §4.6, for example tag:video or role:transform.
 
-Fallback: some registry deployments have not yet shipped /v1/search.
-When the search endpoint returns 404 the CLI automatically falls
-back to GET /api/v1/nodes with client-side substring filtering on
-name + description + tags (the same fields the server-side full-
-text search documents in spec §4.1). Pass --no-fallback to disable
-the auto-fallback (e.g. for CI where you want a hard error).
+Pagination: --limit is the page size, 1 to 50, default 20. --offset is
+the number of hits to skip, 0 to 10000. When a further page exists, the
+line after the table gives the --offset to ask for next.
+
+Fallback: when the registry answers 404 for /v1/search, the CLI asks
+its node list, /api/v1/nodes (registry-api §4.1), with the same query,
+--kind and --limit, and says so on stderr. The node list matches the
+query as one substring, reads no inline filters, puts the newest first
+and takes no offset, so --offset fails there. Pass --no-fallback to
+fail on the 404 instead (e.g. in CI).
 
 Output:
-  Default: a fixed-width table; description trimmed to 60 columns.
-  --json:  raw NodeListResponse JSON from the registry.`,
+  Default: a table; the description is trimmed to 60 columns. VERSION
+           is the highest version that is not yanked, or "-" when the
+           registry gives none.
+  --json:  the registry's answer, unchanged.`,
+		Example: `  airchain search compositor
+  airchain search pattern --kind Airchain
+  airchain search "test pattern" --limit 50 --offset 50`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			query := args[0]
 			out := cmd.OutOrStdout()
 			errOut := cmd.ErrOrStderr()
 
+			if kind != "" && !validate.Published(kind) {
+				return NewExit(1, "--kind %q: must be Node, Subchain or Airchain", kind)
+			}
+			if limit < 1 || limit > searchMaxLimit {
+				return NewExit(1, "--limit %d: must be 1 to %d", limit, searchMaxLimit)
+			}
+			if offset < 0 || offset > searchMaxOffset {
+				return NewExit(1, "--offset %d: must be 0 to %d", offset, searchMaxOffset)
+			}
+
 			client, err := newClientFromFlags(registryURL, insecure, false)
 			if err != nil {
 				return NewExit(1, "%s", err.Error())
 			}
 
-			perPage := limit
-			if perPage <= 0 {
-				perPage = 20
+			res, err := client.Search(registry.SearchOptions{Query: query, Kind: kind, Limit: limit, Offset: offset})
+			if registry.IsNotFound(err) && !noFallback {
+				if offset > 0 {
+					return NewExit(1, "the registry answers 404 for /v1/search, and its node list takes no --offset")
+				}
+				fmt.Fprintln(errOut, "note: the registry answers 404 for /v1/search; falling back to its node list, /v1/nodes")
+				return searchNodeList(out, client, query, kind, limit, asJSON)
 			}
-			if perPage > 100 {
-				perPage = 100
-			}
-
-			res, err := client.Search(registry.SearchOptions{Query: query, PerPage: perPage})
 			if err != nil {
-				if registry.IsNotFound(err) && !noFallback {
-					fmt.Fprintln(errOut, "note: /v1/search returned 404; falling back to /v1/nodes with client-side filter")
-					allowFallback = true
-				} else {
-					return NewExit(1, "%s", err.Error())
-				}
-			}
-
-			if allowFallback {
-				listed, err := client.List(registry.SearchOptions{PerPage: perPage})
-				if err != nil {
-					return NewExit(1, "fallback /v1/nodes failed: %s", err.Error())
-				}
-				listed.Items = clientFilter(listed.Items, query)
-				res = listed
+				return NewExit(1, "%s", err.Error())
 			}
 
 			if asJSON {
-				return printJSON(out, res)
+				return printRaw(out, res.Raw)
 			}
-			return printSearchTable(out, res, query)
+			if len(res.Items) == 0 {
+				printNoResults(out, query, offset)
+				return nil
+			}
+			printSearchTable(out, res.Items)
+			if res.HasMore && res.NextOffset != nil {
+				fmt.Fprintf(out, "\nMore results: run the same command with --offset %d\n", *res.NextOffset)
+			}
+			return nil
 		},
 	}
 
 	addRegistryFlags(c, &registryURL, &insecure)
-	c.Flags().BoolVar(&asJSON, "json", false, "emit raw JSON instead of the pretty table")
-	c.Flags().IntVar(&limit, "limit", 20, "max results to return (1–100, default 20)")
+	c.Flags().BoolVar(&asJSON, "json", false, "print the registry's JSON answer instead of the table")
+	c.Flags().StringVar(&kind, "kind", "", "search one kind only: Node, Subchain or Airchain (default: every kind)")
+	c.Flags().IntVar(&limit, "limit", searchDefaultLimit, "max results to return, 1 to 50")
+	c.Flags().IntVar(&offset, "offset", 0, "results to skip, 0 to 10000")
 	c.Flags().BoolVar(&noFallback, "no-fallback", false, "fail if /v1/search returns 404 instead of falling back to /v1/nodes")
 
 	return c
 }
 
-// clientFilter is the substring filter used when /v1/search isn't
-// deployed and we have to scan /v1/nodes ourselves. Mimics the
-// documented full-text fields from spec §4.1: name + description + tags.
-func clientFilter(items []registry.NodeListItem, query string) []registry.NodeListItem {
-	q := strings.ToLower(strings.TrimSpace(query))
-	if q == "" {
-		return items
+// searchNodeList answers a search from the first page of the node list
+// (§4.1), for a registry that serves no /v1/search. The list filters by
+// q and kind itself. It pages by cursor, so no --offset leads to its
+// next page.
+func searchNodeList(out io.Writer, client *registry.Client, query, kind string, limit int, asJSON bool) error {
+	res, err := client.List(registry.ListOptions{Query: query, Kind: kind, PerPage: limit})
+	if err != nil {
+		return NewExit(1, "fallback /v1/nodes failed: %s", err.Error())
 	}
-	var out []registry.NodeListItem
-	for _, n := range items {
-		if strings.Contains(strings.ToLower(n.Ref), q) ||
-			strings.Contains(strings.ToLower(n.Name), q) ||
-			strings.Contains(strings.ToLower(n.DisplayName), q) ||
-			strings.Contains(strings.ToLower(n.Description), q) {
-			out = append(out, n)
-			continue
-		}
-		for _, tag := range n.Tags {
-			if strings.Contains(strings.ToLower(tag), q) {
-				out = append(out, n)
-				break
-			}
-		}
+	if asJSON {
+		return printRaw(out, res.Raw)
 	}
-	return out
-}
-
-func printSearchTable(out io.Writer, res *registry.NodeListResponse, query string) error {
-	if res == nil || len(res.Items) == 0 {
-		fmt.Fprintf(out, "no nodes match %q\n", query)
+	if len(res.Items) == 0 {
+		printNoResults(out, query, 0)
 		return nil
 	}
-	const descCol = 60
-	// Compute ref column width so columns line up.
-	refW := len("REF")
-	verW := len("VERSION")
-	for _, n := range res.Items {
-		if l := len(n.Ref); l > refW {
-			refW = l
-		}
-		if l := len(n.LatestVersion); l > verW {
-			verW = l
-		}
-	}
-	if refW > 40 {
-		refW = 40
-	}
-	if verW > 12 {
-		verW = 12
-	}
-
-	fmt.Fprintf(out, "%-*s  %-*s  %s\n", refW, "REF", verW, "VERSION", "DESCRIPTION")
-	for _, n := range res.Items {
-		desc := truncate(n.Description, descCol)
-		fmt.Fprintf(out, "%-*s  %-*s  %s\n", refW, truncate(n.Ref, refW), verW, truncate(n.LatestVersion, verW), desc)
-	}
+	printSearchTable(out, res.Items)
 	if res.Pagination.NextCursor != "" {
-		fmt.Fprintf(out, "\n— more results available; pagination cursor: %s\n", res.Pagination.NextCursor)
+		fmt.Fprintf(out, "\nMore results: the node list takes no --offset; raise --limit (up to %d) or narrow the query\n", searchMaxLimit)
 	}
 	return nil
 }
 
+func printNoResults(out io.Writer, query string, offset int) {
+	if offset > 0 {
+		fmt.Fprintf(out, "no results for %q at --offset %d\n", query, offset)
+		return
+	}
+	fmt.Fprintf(out, "no results for %q\n", query)
+}
+
+func printSearchTable(out io.Writer, items []registry.NodeListItem) {
+	const descCol = 60
+	// Compute the column widths so columns line up.
+	refW := len("REF")
+	kindW := len("KIND")
+	verW := len("VERSION")
+	for _, n := range items {
+		refW = max(refW, len(n.Ref))
+		kindW = max(kindW, len(orDash(n.Kind)))
+		verW = max(verW, len(orDash(n.LatestVersion)))
+	}
+	refW = min(refW, 40)
+	verW = min(verW, 12)
+
+	fmt.Fprintf(out, "%-*s  %-*s  %-*s  %s\n", refW, "REF", kindW, "KIND", verW, "VERSION", "DESCRIPTION")
+	for _, n := range items {
+		fmt.Fprintf(out, "%-*s  %-*s  %-*s  %s\n",
+			refW, truncate(n.Ref, refW),
+			kindW, orDash(n.Kind),
+			verW, truncate(orDash(n.LatestVersion), verW),
+			truncate(n.Description, descCol))
+	}
+}
+
+// orDash stands in for a value the registry does not give, such as the
+// latest version of a node whose versions are all yanked.
+func orDash(s string) string {
+	if s == "" {
+		return "-"
+	}
+	return s
+}
+
+// truncate cuts s to max characters, the last one an ellipsis. It
+// counts characters, not bytes, so it never cuts one in half.
 func truncate(s string, max int) string {
 	if max <= 0 {
 		return ""
 	}
-	if len(s) <= max {
+	r := []rune(s)
+	if len(r) <= max {
 		return s
 	}
 	if max <= 1 {
-		return s[:max]
+		return string(r[:max])
 	}
-	return s[:max-1] + "…"
+	return string(r[:max-1]) + "…"
 }
 
-func printJSON(out io.Writer, v any) error {
-	enc := json.NewEncoder(out)
-	enc.SetIndent("", "  ")
-	if err := enc.Encode(v); err != nil {
-		return NewExit(1, "encode JSON: %s", err.Error())
+// printRaw writes a registry's JSON answer as it came, on a line of its
+// own.
+func printRaw(out io.Writer, raw json.RawMessage) error {
+	if _, err := fmt.Fprintf(out, "%s\n", raw); err != nil {
+		return NewExit(1, "write JSON: %s", err.Error())
 	}
 	return nil
 }
