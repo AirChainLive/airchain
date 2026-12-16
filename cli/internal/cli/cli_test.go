@@ -39,7 +39,7 @@ func TestPerCommand_HelpAndArgValidation(t *testing.T) {
 		cmd        string
 		wantInHelp []string
 	}{
-		{"search", []string{"search", "registry", "--limit"}},
+		{"search", []string{"search", "registry", "--limit", "--offset", "--kind", "Node, Subchain or Airchain", "§4.6"}},
 		{"pull", []string{"pull", "<publisher>", "--output"}},
 		{"login", []string{"login", "Personal access token", "credentials.toml", "--registry names", "$AIRCHAIN_REGISTRY_URL names", "else https://airchain.live"}},
 		{"publish", []string{"publish", "manifest", "--dry-run"}},

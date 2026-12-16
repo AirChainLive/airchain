@@ -24,7 +24,7 @@ Commands:
              against the JSON Schema for its kind (docs/spec, draft 0.1).
   inspect    Render a human-readable summary of a node manifest or an
              airchain file.
-  search     Search the registry for nodes matching a query.
+  search     Search the registry for nodes, sub-chains and airchains.
   pull       Fetch a node manifest, a sub-chain or an airchain file from
              the registry by ref.
   login      Save a PAT (Personal Access Token) for the registry.

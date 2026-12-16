@@ -248,22 +248,40 @@ error: inspect renders node manifests (kind: Node) and airchain files (kind: Air
 
 ### `airchain search <query>`
 
-Calls `/api/v1/search` (registry-api.md §4.6) with `q=<query>`,
-`type=node` and `per_page=<limit>`, and prints a fixed-width table
-(publisher/name, latest version, description trimmed to 60 columns).
-`--limit` is 1 to 100, default 20. Search sends no `kind` filter
-(registry-api.md §5.7), and the table has no column for a hit's kind.
-Pass `--json` for raw output.
+Sends the query to `/api/v1/search` (registry-api.md §4.6) and prints
+one row per hit: ref, kind, latest version and description, trimmed to
+60 columns. It searches nodes, sub-chains and airchains, and `KIND` says
+which one a hit is.
 
 ```sh
-$ airchain search compositor
-REF              VERSION  DESCRIPTION
-acme/compositor  0.1.1    GPU-accelerated multi-source video compositor with motion g…
+$ airchain search pattern
+REF                   KIND      VERSION  DESCRIPTION
+example/test-pattern  Node      0.1.0    Synthetic test signal generator → MXL. Where the quickstart…
+example/quickstart    Airchain  0.1.0    The airchain quickstart as a file: a test pattern with a to…
+
+$ airchain search pattern --kind Airchain       # one kind only: Node, Subchain or Airchain
+REF                 KIND      VERSION  DESCRIPTION
+example/quickstart  Airchain  0.1.0    The airchain quickstart as a file: a test pattern with a to…
+
+$ airchain search pattern --limit 1             # page size, 1 to 50, default 20
+REF                   KIND  VERSION  DESCRIPTION
+example/test-pattern  Node  0.1.0    Synthetic test signal generator → MXL. Where the quickstart…
+
+More results: run the same command with --offset 1
 ```
 
-If the registry answers `404` for `/v1/search`, the CLI falls back to
-`GET /v1/nodes` with client-side substring filtering on
-name/description/tags. Pass `--no-fallback` to disable.
+`--offset` is the number of hits to skip, 0 to 10000. When a further
+page exists, the line after the table gives the `--offset` to ask for
+next. `VERSION` is the highest version that is not yanked, or `-` when
+the registry gives none. `--json` prints the registry's answer
+unchanged.
+
+If the registry answers `404` for `/v1/search`, the CLI asks its node
+list, `GET /v1/nodes` (§4.1), with the same query, `--kind` and
+`--limit`, and says so on stderr. The node list matches the query as one
+substring, reads no inline filters, puts the newest first and takes no
+offset, so `--offset` fails there. Pass `--no-fallback` to fail on the
+`404` instead.
 
 ### `airchain pull <publisher>/<name>[@<version>]`
 

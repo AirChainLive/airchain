@@ -2275,6 +2275,14 @@ components:
         publisher_verified:
           type: boolean
           description: True when `publisher_tier` is `verified`.
+        latest_version:
+          description: The highest version that is not yanked. Null when every version is yanked.
+          oneOf:
+            - $ref: "#/components/schemas/SemVer"
+            - type: "null"
+        versions_count:
+          type: integer
+          description: Yanked versions are counted. Deleted versions are not.
         score:
           type: number
           description: Between 0 and 1. The text match alone.

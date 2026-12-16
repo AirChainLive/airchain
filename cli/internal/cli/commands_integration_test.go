@@ -6,8 +6,10 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -27,119 +29,239 @@ func runRootWithEnv(t *testing.T, srv *httptest.Server, args ...string) (string,
 
 // ----- search ---------------------------------------------------------
 
-func TestSearch_PrettyTableHappyPath(t *testing.T) {
+// searchPage is an answer of /v1/search (registry-api.md §4.6) with a
+// hit of two kinds, a hit whose versions are all yanked, and a further
+// page.
+const searchPage = `{"items":[
+ {"ref":"acme/compositor","kind":"Node","publisher":"acme","name":"compositor",
+  "display_name":"Compositor","description":"GPU video compositor.","role":"transform",
+  "tags":["video"],"latest_version":"0.1.1","versions_count":2,"score":0.9},
+ {"ref":"acme/news","kind":"Airchain","publisher":"acme","name":"news",
+  "display_name":"news","description":"A video news chain.","role":null,
+  "tags":["video"],"latest_version":null,"versions_count":1,"score":0.5}
+],"total":2,"query":"video","offset":0,"has_more":true,"next_offset":2}`
+
+// searchServer answers /v1/search with body and records the query of
+// each request it gets. A request to any other path fails the test.
+func searchServer(t *testing.T, body string) (*httptest.Server, *[]url.Values) {
+	t.Helper()
+	var got []url.Values
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !strings.HasPrefix(r.URL.Path, "/api/v1/search") {
+		if r.URL.Path != "/api/v1/search" {
 			t.Errorf("expected /api/v1/search, got %s", r.URL.Path)
 		}
-		_, _ = w.Write([]byte(`{
-			"items":[
-				{"ref":"acme/compositor","publisher":"acme","name":"compositor",
-				 "display_name":"Compositor","description":"GPU video compositor.",
-				 "latest_version":"0.1.1","tags":["video"]},
-				{"ref":"acme/transcription","publisher":"acme","name":"transcription",
-				 "display_name":"Transcription","description":"Live captions via ASR.",
-				 "latest_version":"0.1.1","tags":["audio"]}
-			],
-			"pagination":{"next_cursor":""}
-		}`))
+		got = append(got, r.URL.Query())
+		_, _ = io.WriteString(w, body)
 	}))
-	defer srv.Close()
+	t.Cleanup(srv.Close)
+	return srv, &got
+}
 
-	stdout, _, err := runRootWithEnv(t, srv, "search", "video", "--insecure")
-	if err != nil {
-		t.Fatalf("search: %v", err)
+func TestSearch_Request(t *testing.T) {
+	cases := []struct {
+		name string
+		args []string
+		want url.Values
+	}{
+		{"defaults", nil,
+			url.Values{"q": {"video"}, "limit": {"20"}, "offset": {"0"}}},
+		{"limit and offset", []string{"--limit", "50", "--offset", "100"},
+			url.Values{"q": {"video"}, "limit": {"50"}, "offset": {"100"}}},
+		{"kind", []string{"--kind", "Airchain"},
+			url.Values{"q": {"video"}, "limit": {"20"}, "offset": {"0"}, "kind": {"Airchain"}}},
 	}
-	for _, want := range []string{"acme/compositor", "0.1.1", "GPU video compositor", "REF", "VERSION"} {
-		if !strings.Contains(stdout, want) {
-			t.Errorf("search output missing %q\n%s", want, stdout)
-		}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			srv, got := searchServer(t, searchPage)
+			if _, _, err := runRootWithEnv(t, srv, append([]string{"search", "video"}, tc.args...)...); err != nil {
+				t.Fatalf("search: %v", err)
+			}
+			if want := []url.Values{tc.want}; !reflect.DeepEqual(*got, want) {
+				t.Errorf("requests = %v, want %v", *got, want)
+			}
+		})
 	}
 }
 
-func TestSearch_JSONFlag(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_, _ = w.Write([]byte(`{"items":[{"ref":"acme/foo","name":"foo","latest_version":"0.0.1"}],"pagination":{}}`))
-	}))
-	defer srv.Close()
+func TestSearch_Table(t *testing.T) {
+	srv, _ := searchServer(t, searchPage)
+	stdout, _, err := runRootWithEnv(t, srv, "search", "video")
+	if err != nil {
+		t.Fatalf("search: %v", err)
+	}
+	want := `REF              KIND      VERSION  DESCRIPTION
+acme/compositor  Node      0.1.1    GPU video compositor.
+acme/news        Airchain  -        A video news chain.
 
-	stdout, _, err := runRootWithEnv(t, srv, "search", "foo", "--json", "--insecure")
+More results: run the same command with --offset 2
+`
+	if stdout != want {
+		t.Errorf("stdout:\n%s\nwant:\n%s", stdout, want)
+	}
+}
+
+func TestSearch_DescriptionIsCutByCharacter(t *testing.T) {
+	srv, _ := searchServer(t, `{"items":[{"ref":"acme/foo","kind":"Node","latest_version":"0.0.1",
+		"description":"`+strings.Repeat("→", 61)+`"}],"total":1}`)
+	stdout, _, err := runRootWithEnv(t, srv, "search", "foo")
+	if err != nil {
+		t.Fatalf("search: %v", err)
+	}
+	if want := "  " + strings.Repeat("→", 59) + "…\n"; !strings.HasSuffix(stdout, want) {
+		t.Errorf("stdout:\n%s\nwant a description of 59 characters and an ellipsis", stdout)
+	}
+}
+
+func TestSearch_LastPageHasNoNextPageLine(t *testing.T) {
+	srv, _ := searchServer(t, `{"items":[{"ref":"acme/foo","kind":"Node","latest_version":"0.0.1"}],
+		"total":1,"query":"foo","offset":0,"has_more":false,"next_offset":null}`)
+	stdout, _, err := runRootWithEnv(t, srv, "search", "foo")
+	if err != nil {
+		t.Fatalf("search: %v", err)
+	}
+	if !strings.Contains(stdout, "acme/foo") || strings.Contains(stdout, "More results") {
+		t.Errorf("want the hit and no next-page line, got:\n%s", stdout)
+	}
+}
+
+func TestSearch_JSONIsTheRegistrysAnswer(t *testing.T) {
+	srv, _ := searchServer(t, searchPage)
+	stdout, _, err := runRootWithEnv(t, srv, "search", "video", "--json")
 	if err != nil {
 		t.Fatalf("search --json: %v", err)
 	}
-	if !strings.Contains(stdout, `"ref": "acme/foo"`) {
-		t.Errorf("expected JSON output, got: %s", stdout)
+	if stdout != searchPage+"\n" {
+		t.Errorf("stdout:\n%s\nwant the answer unchanged:\n%s", stdout, searchPage)
 	}
 }
 
-func TestSearch_FallbackToListWhenSearch404(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch {
-		case strings.HasPrefix(r.URL.Path, "/api/v1/search"):
-			w.WriteHeader(404)
-			_, _ = w.Write([]byte(`{"error":{"code":"NOT_FOUND","message":"no search yet"}}`))
-		case strings.HasPrefix(r.URL.Path, "/api/v1/nodes"):
-			_, _ = w.Write([]byte(`{
-				"items":[
-					{"ref":"acme/compositor","name":"compositor","description":"video compositor",
-					 "tags":["video"],"latest_version":"0.1.1"},
-					{"ref":"acme/audio-analyzer","name":"audio-analyzer","description":"audio analyzer",
-					 "tags":["audio"],"latest_version":"0.1.1"}
-				],
-				"pagination":{}
-			}`))
-		default:
-			t.Errorf("unexpected path: %s", r.URL.Path)
-		}
-	}))
-	defer srv.Close()
-
-	stdout, stderr, err := runRootWithEnv(t, srv, "search", "video", "--insecure")
-	if err != nil {
-		t.Fatalf("search: %v", err)
-	}
-	// Fallback hint goes to stderr.
-	if !strings.Contains(stderr, "falling back") {
-		t.Errorf("expected fallback warning on stderr, got: %s", stderr)
-	}
-	if !strings.Contains(stdout, "acme/compositor") {
-		t.Errorf("expected substring-filtered hit for 'video', got: %s", stdout)
-	}
-	// Non-matching item filtered out.
-	if strings.Contains(stdout, "audio-analyzer") {
-		t.Errorf("expected 'audio-analyzer' to be filtered out for query 'video', got:\n%s", stdout)
-	}
-}
-
-func TestSearch_NoFallbackFlag(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(404)
-		_, _ = w.Write([]byte(`{"error":{"code":"NOT_FOUND","message":"no"}}`))
-	}))
-	defer srv.Close()
-
-	_, _, err := runRootWithEnv(t, srv, "search", "x", "--no-fallback", "--insecure")
-	var ee *ExitError
-	if !errors.As(err, &ee) {
-		t.Fatalf("expected ExitError, got %v", err)
-	}
-	if ee.Code != 1 {
-		t.Errorf("expected exit code 1, got %d", ee.Code)
+// A value outside the ranges of §4.6 fails before any request.
+func TestSearch_RefusesValuesOutOfRange(t *testing.T) {
+	for _, args := range [][]string{
+		{"--limit", "0"},
+		{"--limit", "51"},
+		{"--offset", "-1"},
+		{"--offset", "10001"},
+		{"--kind", "airchain"},
+	} {
+		t.Run(strings.Join(args, " "), func(t *testing.T) {
+			srv, got := searchServer(t, searchPage)
+			_, _, err := runRootWithEnv(t, srv, append([]string{"search", "video"}, args...)...)
+			var ee *ExitError
+			if !errors.As(err, &ee) || ee.Code != 1 || !strings.Contains(ee.Msg, args[0]) {
+				t.Errorf("err = %v, want exit 1 that names %s", err, args[0])
+			}
+			if len(*got) != 0 {
+				t.Errorf("sent %v, want no request", *got)
+			}
+		})
 	}
 }
 
 func TestSearch_EmptyResults(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_, _ = w.Write([]byte(`{"items":[],"pagination":{}}`))
-	}))
-	defer srv.Close()
+	srv, _ := searchServer(t, `{"items":[],"total":0}`)
+	for _, tc := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"search", "nope"}, "no results for \"nope\"\n"},
+		{[]string{"search", "nope", "--offset", "40"}, "no results for \"nope\" at --offset 40\n"},
+	} {
+		stdout, _, err := runRootWithEnv(t, srv, tc.args...)
+		if err != nil {
+			t.Fatalf("%v: %v", tc.args, err)
+		}
+		if stdout != tc.want {
+			t.Errorf("%v: stdout = %q, want %q", tc.args, stdout, tc.want)
+		}
+	}
+}
 
-	stdout, _, err := runRootWithEnv(t, srv, "search", "nope", "--insecure")
+// listPage is an answer of /v1/nodes (registry-api.md §4.1) with a
+// further page.
+const listPage = `{"items":[{"ref":"acme/news","kind":"Airchain","description":"A video news chain.","latest_version":"0.1.1"}],
+"next_cursor":"abc","pagination":{"next_cursor":"abc","prev_cursor":null,"total_count":9}}`
+
+// listOnlyServer is a registry that answers 404 for /v1/search and
+// serves the node list. It records the query of each list request.
+func listOnlyServer(t *testing.T) (*httptest.Server, *[]url.Values) {
+	t.Helper()
+	var got []url.Values
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/v1/search":
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = io.WriteString(w, `{"error":{"code":"NOT_FOUND","message":"no such endpoint"}}`)
+		case "/api/v1/nodes":
+			got = append(got, r.URL.Query())
+			_, _ = io.WriteString(w, listPage)
+		default:
+			t.Errorf("unexpected path: %s", r.URL.Path)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	return srv, &got
+}
+
+func TestSearch_FallsBackToTheNodeListOn404(t *testing.T) {
+	srv, got := listOnlyServer(t)
+	stdout, stderr, err := runRootWithEnv(t, srv, "search", "video", "--kind", "Airchain", "--limit", "1")
 	if err != nil {
 		t.Fatalf("search: %v", err)
 	}
-	if !strings.Contains(stdout, "no nodes match") {
-		t.Errorf("expected 'no nodes match' message, got: %s", stdout)
+	if want := []url.Values{{"q": {"video"}, "kind": {"Airchain"}, "per_page": {"1"}}}; !reflect.DeepEqual(*got, want) {
+		t.Errorf("list requests = %v, want %v", *got, want)
+	}
+	if !strings.Contains(stderr, "falling back") {
+		t.Errorf("expected the fallback note on stderr, got: %s", stderr)
+	}
+	want := `REF        KIND      VERSION  DESCRIPTION
+acme/news  Airchain  0.1.1    A video news chain.
+
+More results: the node list takes no --offset; raise --limit (up to 50) or narrow the query
+`
+	if stdout != want {
+		t.Errorf("stdout:\n%s\nwant:\n%s", stdout, want)
+	}
+}
+
+func TestSearch_FallbackSendsNoKindUnasked(t *testing.T) {
+	srv, got := listOnlyServer(t)
+	stdout, _, err := runRootWithEnv(t, srv, "search", "video", "--json")
+	if err != nil {
+		t.Fatalf("search: %v", err)
+	}
+	if want := []url.Values{{"q": {"video"}, "per_page": {"20"}}}; !reflect.DeepEqual(*got, want) {
+		t.Errorf("list requests = %v, want %v", *got, want)
+	}
+	if stdout != listPage+"\n" {
+		t.Errorf("stdout:\n%s\nwant the list's answer unchanged:\n%s", stdout, listPage)
+	}
+}
+
+// The node list pages by cursor (§8), so an --offset has no meaning
+// there and the command fails instead of showing the first page again.
+func TestSearch_FallbackRefusesOffset(t *testing.T) {
+	srv, got := listOnlyServer(t)
+	_, _, err := runRootWithEnv(t, srv, "search", "video", "--offset", "20")
+	var ee *ExitError
+	if !errors.As(err, &ee) || ee.Code != 1 || !strings.Contains(ee.Msg, "--offset") {
+		t.Errorf("err = %v, want exit 1 that names --offset", err)
+	}
+	if len(*got) != 0 {
+		t.Errorf("list requests = %v, want none", *got)
+	}
+}
+
+func TestSearch_NoFallbackFlag(t *testing.T) {
+	srv, got := listOnlyServer(t)
+	_, _, err := runRootWithEnv(t, srv, "search", "x", "--no-fallback")
+	var ee *ExitError
+	if !errors.As(err, &ee) || ee.Code != 1 {
+		t.Fatalf("err = %v, want exit 1", err)
+	}
+	if len(*got) != 0 {
+		t.Errorf("list requests = %v, want none", *got)
 	}
 }
 
