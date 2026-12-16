@@ -1,11 +1,16 @@
 # airchain quickstart, runnable in one command.
 #
-#   docker compose up --build
+#   docker compose up
 #
 # Two nodes share an MXL Domain, and a one-shot "platform" service takes
 # them live over NMOS:
 #
 #   test-pattern  ->  MXL Domain  ->  file-record  ->  recordings/
+#
+# The images of the two nodes come from airchain.live, where they are
+# published for linux/amd64 and linux/arm64. Each is the image its manifest
+# in ../../catalog/example names. docker-compose.build.yaml builds the two
+# from ../../docker instead (README.md, "Build the images yourself").
 #
 # test-pattern writes a v210 video flow and a float32 audio flow.
 # file-record reads both, encodes H.264 and AAC, and writes
@@ -51,10 +56,7 @@ services:
   # same on every run.
   # -----------------------------------------------------------------
   test-pattern:
-    build:
-      context: ../../docker
-      target: test-pattern
-    image: airchain-test-pattern:dev
+    image: airchain.live/example/test-pattern:0.1.0
     hostname: test-pattern
     environment:
       MXL_DOMAIN: /mxl-domain
@@ -72,10 +74,7 @@ services:
   # file-record: the two flows into recordings/output.mp4.
   # -----------------------------------------------------------------
   file-record:
-    build:
-      context: ../../docker
-      target: file-record
-    image: airchain-file-record:dev
+    image: airchain.live/example/file-record:0.1.0
     hostname: file-record
     environment:
       MXL_DOMAIN: /mxl-domain

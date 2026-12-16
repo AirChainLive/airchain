@@ -45,16 +45,16 @@ inside Docker's Linux VM. The nodes remove their flows when they stop. The
 directory and its `domain_def.json` stay until you remove them or the host
 restarts.
 
-The first build is slow (about 30 minutes on 8 cores): Docker compiles the MXL
-SDK, its GStreamer plugin and the NMOS libraries from source. Later runs
-take seconds.
+The images of the two nodes come from `airchain.live`, where they are
+published for linux/amd64 and linux/arm64, about 300 MB each. Docker pulls
+them on the first run, without a login.
 
 ## Run it
 
 ```bash
 git clone https://github.com/AirChainLive/airchain.git
 cd airchain/examples/quickstart
-docker compose up --build
+docker compose up
 ```
 
 The two nodes start and wait for their settings. Then the `platform`
@@ -129,9 +129,24 @@ The directory and the flows in it belong to uid 1000.
 With Docker Desktop the Domain is out of the host's reach. Stop the stack
 and play the recording.
 
+## Build the images yourself
+
+`docker-compose.build.yaml` builds the two images from
+[`../../docker`](../../docker/) on this machine and runs the quickstart
+with them, under the names `airchain-test-pattern:dev` and
+`airchain-file-record:dev`:
+
+```bash
+docker compose -f docker-compose.yaml -f docker-compose.build.yaml up --build
+```
+
+The first build is slow (about 30 minutes on 8 cores): Docker compiles the MXL
+SDK, its GStreamer plugin and the NMOS libraries from source. Later runs
+take seconds.
+
 ## Check it in one command
 
-With the two images built, `check-quickstart.sh` runs the same graph and
+`check-quickstart.sh` runs the same graph and
 checks it end to end: it starts the two nodes, runs the platform and
 checks that it reports "the nodes are live", on a Linux host checks that
 the host sees the two flows in the Domain, checks that
@@ -141,9 +156,13 @@ it removes the recording, the containers and the Domain. It builds
 nothing, and it stops when `recordings/output.mp4` exists.
 
 ```bash
-./check-quickstart.sh                  # watches the recording for 10 s
-RUN_SECONDS=30 ./check-quickstart.sh
+QUICKSTART_IMAGES=published ./check-quickstart.sh   # the images from airchain.live
+./check-quickstart.sh                               # the images built on this machine
+RUN_SECONDS=30 ./check-quickstart.sh                # watches the recording for 30 s, not 10
 ```
+
+With `QUICKSTART_IMAGES=published` it pulls an image this machine lacks.
+Without it, it stops when a built image is missing.
 
 The continuous integration of the images runs it on linux/amd64 and
 linux/arm64 ([`../../docker/README.md`](../../docker/README.md)). On a
@@ -246,9 +265,10 @@ of 100 gets this answer:
 
 | File | What it is |
 |---|---|
-| `docker-compose.yaml` | The two nodes, `test-pattern` and `file-record`, the shared MXL Domain volume, and the one-shot `platform` service. |
+| `docker-compose.yaml` | The two nodes, `test-pattern` and `file-record`, with their images from `airchain.live`, the shared MXL Domain, and the one-shot `platform` service. |
+| `docker-compose.build.yaml` | Added to the first file, it builds the two images on this machine. |
 | `go-live.py` | The platform: writes the Domain's `domain_def.json`, pushes the settings, matches Senders and Receivers to ports by their group hints, and activates them over IS-05. Python standard library only. |
-| `check-quickstart.sh` | Runs the graph with the built images and checks that the flows go live and the recording grows and plays. |
+| `check-quickstart.sh` | Runs the graph with the built or the published images and checks that the flows go live and the recording grows and plays. |
 | `settings/test-pattern.json` | The settings sent to `test-pattern`: 1080p59.94 SMPTE bars. |
 | `settings/file-record.json` | The settings sent to `file-record`: MP4 at 4000 kbit/s, from 1080p59.94 video. |
 | `recordings/` | Bind-mount target for `file-record`'s output. Gitignored. |
@@ -340,10 +360,11 @@ is a second one: `file-loop` into `file-record`.
 * **The recording stopped after a settings change.** A change restarts
   the node's pipeline, and its Senders and Receivers are inactive again.
   Run `docker compose run --rm platform`.
-* **The first build takes forever.** It compiles libmxl (CMake and
-  vcpkg), the MXL GStreamer plugin, and the NMOS libraries (Conan) from
-  source. The four images share their build stages, so the next image
-  takes seconds.
+* **Building the images takes forever.** The build compiles libmxl
+  (CMake and vcpkg), the MXL GStreamer plugin, and the NMOS libraries
+  (Conan) from source. The four images share their build stages, so the
+  next image takes seconds. `docker compose up` builds nothing: it pulls
+  the published images.
 
 ## What's next
 

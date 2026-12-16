@@ -363,6 +363,9 @@ job then runs `check-image.sh` on each image, prints the index's LGPL
 and GPL section to its log, and runs
 [`../examples/quickstart/check-quickstart.sh`](../examples/quickstart/check-quickstart.sh),
 which fails unless the flows go live and the recording grows and plays.
+It runs that script twice: with the images it built, and with the images
+published on `airchain.live`, which is what `docker compose up` runs in
+the quickstart.
 
 - It runs for pull requests and pushes to `main` that change `docker/`,
   `examples/quickstart/` or the workflow, by hand (`workflow_dispatch`),
@@ -412,8 +415,9 @@ done
 
 An image carries the name of its node, `airchain.live/example/<node>:<version>`,
 which is the `spec.provisioning.image` of the node's manifest. The
-[quickstart](../examples/quickstart/) does not pull the images: it builds
-them locally.
+[quickstart](../examples/quickstart/) pulls `test-pattern` and
+`file-record` from there, and builds them locally with a second compose
+file.
 
 [`../.github/workflows/publish-images.yml`](../.github/workflows/publish-images.yml)
 publishes the four images, for linux/amd64 and linux/arm64. A maintainer
@@ -432,7 +436,8 @@ gh workflow run publish-images.yml -f replace=true    # replaces an image under 
    already holds another image, it stops before it pushes anything, unless
    it may replace.
 3. Two jobs without the token, one for each architecture, pull every image
-   and run `check-image.sh` on it.
+   and run `check-image.sh` on it. Then they run the quickstart with the
+   published images.
 
 The token is the secret `AIRCHAIN_PAT` of the repository's environment
 `airchain-live`, which gives it to `main` only. It is a personal access
