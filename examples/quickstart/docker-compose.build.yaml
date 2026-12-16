@@ -1,0 +1,21 @@
+# The quickstart with the two node images built on this machine, from
+# ../../docker/Dockerfile, in place of the published ones:
+#
+#   docker compose -f docker-compose.yaml -f docker-compose.build.yaml up --build
+#
+# It names the images airchain-test-pattern:dev and airchain-file-record:dev,
+# the names ../../docker/README.md builds them under. The first build takes
+# about 30 minutes on 8 cores.
+
+services:
+  test-pattern:
+    image: airchain-test-pattern:dev
+    build:
+      context: ../../docker
+      target: test-pattern
+
+  file-record:
+    image: airchain-file-record:dev
+    build:
+      context: ../../docker
+      target: file-record

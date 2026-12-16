@@ -157,3 +157,8 @@ jobs:
             bash docker/check-image.sh "$image" "$node" || status=1
           done
           exit "$status"
+      - name: Run the quickstart with the published images
+        run: |
+          # file-record runs as uid 1000 and writes into this bind mount.
+          chmod a+w examples/quickstart/recordings
+          QUICKSTART_IMAGES=published bash examples/quickstart/check-quickstart.sh

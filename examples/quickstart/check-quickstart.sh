@@ -2,8 +2,7 @@
 # SPDX-FileCopyrightText: 2026 airchain contributors
 # SPDX-License-Identifier: Apache-2.0
 #
-# Runs the quickstart and checks it end to end, with the images built from
-# ../../docker/Dockerfile (airchain-test-pattern:dev, airchain-file-record:dev):
+# Runs the quickstart and checks it end to end:
 #
 #   1. starts test-pattern and file-record;
 #   2. runs the platform, which takes the flows live, and checks that it
@@ -16,6 +15,15 @@
 #   6. removes the recording, the containers and the MXL Domain.
 #
 #   examples/quickstart/check-quickstart.sh
+#
+# QUICKSTART_IMAGES chooses the images of the two nodes:
+#
+#   built      (the default) the images built from ../../docker/Dockerfile,
+#              airchain-test-pattern:dev and airchain-file-record:dev, as
+#              docker-compose.build.yaml names them. The script stops when
+#              one is missing.
+#   published  the images docker-compose.yaml names, from airchain.live. The
+#              script pulls the ones this machine lacks.
 #
 # RUN_SECONDS (default 10) is how long it watches the recording grow. The
 # recording is written by uid 1000 in the containers, so recordings/ must be
@@ -32,6 +40,17 @@ started=false
 
 say() { echo "[check] $*"; }
 
+case "${QUICKSTART_IMAGES:-built}" in
+    built) export COMPOSE_FILE=${COMPOSE_FILE:-docker-compose.yaml:docker-compose.build.yaml} ;;
+    published) export COMPOSE_FILE=${COMPOSE_FILE:-docker-compose.yaml} ;;
+    *)
+        say "QUICKSTART_IMAGES is \"built\" or \"published\""
+        exit 2
+        ;;
+esac
+pattern_image=$("${compose[@]}" config --images test-pattern)
+record_image=$("${compose[@]}" config --images file-record)
+
 finish() {
     status=$?
     if $started; then
@@ -42,9 +61,9 @@ finish() {
         "${compose[@]}" down --volumes --remove-orphans --timeout 20 >/dev/null 2>&1 || true
         # The recording belongs to uid 1000; remove it from inside a container.
         docker run --rm --entrypoint rm -v "$PWD/recordings:/recordings" \
-            airchain-file-record:dev -f /recordings/output.mp4 || true
+            "$record_image" -f /recordings/output.mp4 || true
         docker run --rm --user 0 --entrypoint rm -v /dev/shm:/shm \
-            airchain-file-record:dev -rf "/shm/${domain##*/}" || true
+            "$record_image" -rf "/shm/${domain##*/}" || true
     fi
     if [ "$status" -eq 0 ]; then say "passed"; else say "FAILED"; fi
     exit "$status"
@@ -55,11 +74,17 @@ if [ -e "$recording" ]; then
     say "$recording exists; move it away first"
     exit 2
 fi
-for image in airchain-test-pattern:dev airchain-file-record:dev; do
-    if ! docker image inspect "$image" >/dev/null 2>&1; then
+say "images: $pattern_image, $record_image"
+for image in "$pattern_image" "$record_image"; do
+    if docker image inspect "$image" >/dev/null 2>&1; then
+        continue
+    fi
+    if [ "${QUICKSTART_IMAGES:-built}" = built ]; then
         say "no image $image; build it first (../../docker/README.md)"
         exit 2
     fi
+    say "pulling $image"
+    docker pull --quiet "$image" >/dev/null
 done
 
 started=true
@@ -114,7 +139,7 @@ say "stopping the stack; file-record finishes the file"
 # sinks and reads the file to its end. It fails when the file cannot be
 # read, and timeout ends it when one of the two streams is missing.
 played=$(docker run --rm --entrypoint timeout -v "$PWD/recordings:/recordings:ro" \
-    airchain-file-record:dev 60 gst-launch-1.0 -q \
+    "$record_image" 60 gst-launch-1.0 -q \
     filesrc location=/recordings/output.mp4 ! qtdemux name=demux \
     demux.video_0 ! queue ! fakesink demux.audio_0 ! queue ! fakesink 2>&1) || {
     printf '%s\n' "$played"
