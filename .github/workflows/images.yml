@@ -87,8 +87,12 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/buildx-cache
-          key: images-${{ matrix.arch }}-${{ hashFiles('docker/Dockerfile', 'docker/notices/**') }}
+          # The key belongs to this run, so no cache has it. The restore
+          # keys take the newest cache of this Dockerfile, or else the
+          # newest cache of this architecture.
+          key: images-${{ matrix.arch }}-${{ hashFiles('docker/Dockerfile', 'docker/notices/**') }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
+            images-${{ matrix.arch }}-${{ hashFiles('docker/Dockerfile', 'docker/notices/**') }}-
             images-${{ matrix.arch }}-
 
       - name: Create the builder
@@ -99,6 +103,13 @@ jobs:
         env:
           CACHE: ${{ runner.temp }}/buildx-cache
         run: |
+          # The layers a cache directory holds, one digest a line.
+          layers() {
+            [ -f "$1/index.json" ] || return 0
+            local manifest
+            manifest=$(jq -r '.manifests[0].digest' "$1/index.json")
+            jq -r '(.layers // .manifests)[].digest' "$1/blobs/sha256/${manifest#sha256:}" | LC_ALL=C sort
+          }
           df -h /
           for target in $TARGETS; do
             cache_from=() cache_to=()
@@ -117,6 +128,20 @@ jobs:
             echo "::endgroup::"
             echo "$target built in $(( (SECONDS - start) / 60 )) min $(( (SECONDS - start) % 60 )) s"
           done
+          # A build that reused every layer exports the layers it was
+          # given. Any other layer was built in this run: the Dockerfile
+          # changed, or a base image's tag points to a newer image. A
+          # restored cache that cannot be read counts as empty, so the run
+          # saves its own.
+          layers "$CACHE" > "$RUNNER_TEMP/layers-restored" || : > "$RUNNER_TEMP/layers-restored"
+          layers "$CACHE-new" > "$RUNNER_TEMP/layers-exported"
+          if [ ! -s "$RUNNER_TEMP/layers-exported" ]; then
+            echo "::error::The exported cache lists no layers."
+            exit 1
+          fi
+          built=$(LC_ALL=C comm -13 "$RUNNER_TEMP/layers-restored" "$RUNNER_TEMP/layers-exported" | wc -l | tr -d '[:space:]')
+          echo "layers built in this run: $built of $(wc -l < "$RUNNER_TEMP/layers-exported" | tr -d '[:space:]')"
+          echo "built-layers=$built" >> "$GITHUB_OUTPUT"
           # A local cache directory keeps every blob it was given; a fresh
           # one keeps it to the blobs of this build.
           rm -rf "$CACHE"
@@ -126,7 +151,9 @@ jobs:
           df -h /
 
       - name: Save the layer cache
-        if: ${{ !cancelled() && steps.build.outcome == 'success' && steps.cache.outputs.cache-hit != 'true' }}
+        # Only when the run built a layer. A run that reused every layer
+        # holds the cache it restored.
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && steps.build.outputs.built-layers != '0' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/buildx-cache

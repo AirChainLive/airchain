@@ -375,13 +375,20 @@ which fails unless the flows go live and the recording grows and plays.
   `actions/upload-artifact`, pinned to commit SHAs,
   and the Docker, buildx and Compose CLIs of the runner image.
 - The build cache of each architecture is a local buildx cache, kept in
-  the GitHub Actions cache under a key of the architecture and the hash
-  of `Dockerfile` and `notices/`. The `file-loop` build exports it, since
+  the GitHub Actions cache. The `file-loop` build exports it, since
   that build holds every stage that the other targets share and the
-  player stage. A run whose key has a cache rebuilds none of the C++ and
-  Rust stages.
-  A run with a changed `Dockerfile` starts from the latest cache of its
-  architecture.
+  player stage. A run restores the newest cache of its architecture and
+  of the hash of `Dockerfile` and `notices/`, or else the newest cache
+  of its architecture. A run that reuses every layer rebuilds none of
+  the C++ and Rust stages and saves nothing.
+- A run saves its cache when it built a layer: `Dockerfile` changed, or
+  the tag of a base image (`debian:trixie-slim`, `ubuntu:24.04`, the Go
+  image) points to a newer image. The stages on that base and the
+  stages that take files from them are built once, and the next run
+  reuses them. For `ubuntu:24.04` these are `nvnmos-cpp` and `nvnmos`,
+  which took 15 minutes on linux/amd64 and 17 minutes on linux/arm64.
+  A cache saved by a pull request serves that pull request, and a cache
+  saved on `main` serves every run.
 - Before the build it deletes the runner's preinstalled toolchains
   (Android, .NET, Haskell, Swift, Java and the tool cache), which the
   build does not use, and it prints `df -h` before and after the build.
