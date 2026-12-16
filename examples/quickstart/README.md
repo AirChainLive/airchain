@@ -36,8 +36,14 @@ Each node is a container with two HTTP interfaces, both for the platform:
 ## Prerequisites
 
 * **Docker with Compose v2.** That's it for the headline demo.
-* On macOS, Docker Desktop. The MXL Domain is a tmpfs volume inside
-  Docker's Linux VM.
+* On macOS, Docker Desktop.
+
+The MXL Domain is the directory `/dev/shm/airchain-quickstart` of the
+Docker host: shared memory, which every service mounts at `/mxl-domain`.
+On a Linux host it is the host's own `/dev/shm`. With Docker Desktop it is
+inside Docker's Linux VM. The nodes remove their flows when they stop. The
+directory and its `domain_def.json` stay until you remove them or the host
+restarts.
 
 The first build is slow (about 30 minutes on 8 cores): Docker compiles the MXL
 SDK, its GStreamer plugin and the NMOS libraries from source. Later runs
@@ -57,6 +63,7 @@ Domain and flow ids differ; the NMOS ids of the nodes are the same on
 every run, because each derives from the node's host name and port:
 
 ```
+[platform] gave /mxl-domain to uid 1000
 [platform] wrote /mxl-domain/domain_def.json
 [platform] MXL Domain /mxl-domain, id c52d31c8-508c-41a4-ae37-52eb9d3f4e0f
 [platform] test-pattern settings in force: {"frame_rate": 59.94, "height": 1080, "pattern": 0, "width": 1920}
@@ -72,7 +79,8 @@ every run, because each derives from the node's host name and port:
 [platform] the nodes are live
 ```
 
-1. It writes the Domain's identity, `domain_def.json` with a new `id`,
+1. It gives the Domain directory to uid 1000, the user the nodes run as,
+   and writes the Domain's identity, `domain_def.json` with a new `id`,
    into the MXL Domain.
 2. It sends each node the complete set of its settings with one `PUT`.
    Each node starts its pipeline, and its Senders or Receivers appear in
@@ -94,14 +102,42 @@ mpv ./recordings/output.mp4
 You should see SMPTE colour bars and hear a 1 kHz tone at -18 dBFS on both
 channels.
 
+## Watch a flow
+
+On a Linux host the Domain is in the host's own shared memory, so a tool
+on the host reads the flows where the nodes write them. With `mxl-info`
+and the MXL GStreamer plugin on the host
+([MXL, getting started](https://github.com/dmf-mxl/mxl#getting-started)),
+the `airchain` CLI lists the flows and opens a window on one while the
+stack is up:
+
+```bash
+airchain preview --domain /dev/shm/airchain-quickstart --list
+airchain preview --domain /dev/shm/airchain-quickstart <id of video_out>
+```
+
+The list names each flow by its port:
+
+```
+test-pattern: mxl:///dev/shm/airchain-quickstart?id=9bdbcbff-4e44-4c75-b7bd-ef54da6d9b8a&id=7a7d33d0-9af9-42dc-8aa3-5827b9d3800c
+	audio_out : 9bdbcbff-4e44-4c75-b7bd-ef54da6d9b8a - audio_out
+	video_out : 7a7d33d0-9af9-42dc-8aa3-5827b9d3800c - video_out
+```
+
+The directory and the flows in it belong to uid 1000.
+
+With Docker Desktop the Domain is out of the host's reach. Stop the stack
+and play the recording.
+
 ## Check it in one command
 
 With the two images built, `check-quickstart.sh` runs the same graph and
 checks it end to end: it starts the two nodes, runs the platform and
-checks that it reports "the nodes are live", checks that
+checks that it reports "the nodes are live", on a Linux host checks that
+the host sees the two flows in the Domain, checks that
 `recordings/output.mp4` grows, stops the stack, and plays the finished
 file's video and audio streams with `gst-launch-1.0`. Then
-it removes the recording, the containers and the Domain volume. It builds
+it removes the recording, the containers and the Domain. It builds
 nothing, and it stops when `recordings/output.mp4` exists.
 
 ```bash
