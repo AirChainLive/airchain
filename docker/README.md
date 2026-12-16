@@ -367,8 +367,8 @@ and GPL section to its log, and runs
 [`../examples/quickstart/check-quickstart.sh`](../examples/quickstart/check-quickstart.sh),
 which fails unless the flows go live and the recording grows and plays.
 It runs that script twice: with the images it built, and with the images
-published on `airchain.live`, which is what `docker compose up` runs in
-the quickstart.
+published on `airchain.live`, which `docker compose up` runs for the two
+nodes of the quickstart.
 
 - It runs for pull requests and pushes to `main` that change `docker/`,
   `examples/quickstart/` or the workflow, by hand (`workflow_dispatch`),

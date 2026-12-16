@@ -10,7 +10,9 @@
 # The images of the two nodes come from airchain.live, where they are
 # published for linux/amd64 and linux/arm64. Each is the image its manifest
 # in ../../catalog/example names. docker-compose.build.yaml builds the two
-# from ../../docker instead (README.md, "Build the images yourself").
+# from ../../docker instead (README.md, "Build the images yourself"). The
+# platform service runs go-live.py in python:3.12-alpine from Docker Hub.
+# Docker pulls all three without a login.
 #
 # test-pattern writes a v210 video flow and a float32 audio flow.
 # file-record reads both, encodes H.264 and AAC, and writes
