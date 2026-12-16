@@ -1697,9 +1697,9 @@ The probe of §5.1 step 11 finds an
 image this registry holds for that name and reference, on the first
 publish of the name too.
 
-Finalize hashes the assembled blob, verifies the digest, and stores it
-under its content address. A registry MUST NOT expose a blob under a
-digest it has not verified.
+Finalize verifies that the bytes received have the digest the client
+names, and stores the blob under its content address. A registry MUST NOT
+expose a blob under a digest it has not verified.
 
 ### 12.4 Limits
 
@@ -1711,9 +1711,14 @@ What a publisher uses is what the registry stores for it. A blob that
 several of its images share counts once. A registry MAY also count the
 bytes an upload has sent before the upload is finished.
 
-A push that exceeds a limit MUST be answered `403 DENIED`. The message
-SHOULD name the limit, what is used and whom to ask. The answer MUST NOT
-be `429` or a `5xx` status: a client sends such a request again.
+A push that exceeds one of these limits MUST be answered `403 DENIED`.
+The message SHOULD name the limit, what is used and whom to ask. The
+answer MUST NOT be `429` or a `5xx` status: a client sends such a request
+again.
+
+The size of one request is a limit of another kind. A registry MAY set
+one, and SHOULD publish it. A request over it answers `413`. A client
+sends a blob larger than that in several `PATCH` requests (§12.3).
 
 A publisher that has reached its limit MUST still be able to delete
 (§12.3), and to push again an image the registry holds under the same
@@ -2180,9 +2185,9 @@ The session cookie is `__Secure-authjs.session-token` (`authjs.session-token` ov
 
 **Rate limits (§9).** Anonymous read: 60 requests a minute. Token: 30 a minute. Session: 120 a minute. Each allowance refills continuously.
 
-**OCI proxy (§12).** Blobs, manifests and upload state live in a Cloudflare R2 bucket bound into the Worker as `AIRCHAIN_BLOBS`, in the §12.5 layout. An upload session's multipart-upload state lives at `uploads/<uuid>.json`; the bytes accumulate at `uploads/<uuid>` through R2 `uploadPart`; finalize hashes the assembled object, verifies the digest and re-puts it under `blobs/<digest>`. The 401 challenge is `WWW-Authenticate: Bearer realm="https://airchain.live/api/v1/oci/token",service="airchain.live"`, followed by the `scope` when the request is for a repository. `OCI_PROXY_ENABLED=false` switches the proxy off.
+**OCI proxy (§12).** Blobs, manifests and upload state live in a Cloudflare R2 bucket bound into the Worker as `AIRCHAIN_BLOBS`, in the §12.5 layout with one difference: a blob of 16 MiB or more stays in the object its bytes were sent to, `layers/<uuid>`, and `blobs/<digest>` is an object of no bytes whose metadata names it. An upload session's state lives at `uploads/<uuid>.json`. The Worker takes the body of an upload request as a stream, sends it to R2 in parts of 16 MiB with `uploadPart`, and carries the SHA-256 forward from part to part. Finalize compares that SHA-256 with the digest, completes the object, and compares the ETag R2 gives the object with the MD5 of every part it sent. The 401 challenge is `WWW-Authenticate: Bearer realm="https://airchain.live/api/v1/oci/token",service="airchain.live"`, followed by the `scope` when the request is for a repository. `OCI_PROXY_ENABLED=false` switches the proxy off.
 
-**Limits (§5.4, §12.4).** A publisher stores up to 10 GB of images, and 100 GB once it is verified. One image is at most 5 GB: its config and its layers, compressed, for one platform. An image manifest is at most 4 MiB. When the registry holds 1 TB in total, it takes no upload from any publisher; pulls go on. Sizes are decimal: 1 GB is 1,000,000,000 bytes. The bytes of an open upload count, and an upload that has received nothing for an hour is removed when its room is needed. The operator sets another limit for one publisher with `image_limit_bytes`, a number of bytes or `null` for the registry's own limit, on the update of §5.6. An account creates one publisher; operator accounts create as many as they need.
+**Limits (§5.4, §12.4).** A publisher stores up to 10 GB of images, and 100 GB once it is verified. One image is at most 5 GB: its config and its layers, compressed, for one platform. An image manifest is at most 4 MiB. One request carries at most 100 MB, which is the limit of the network in front of the Worker; a client sends a larger layer in several `PATCH` requests. When the registry holds 1 TB in total, it takes no upload from any publisher; pulls go on. Sizes are decimal: 1 GB is 1,000,000,000 bytes. The bytes of an open upload count, and an upload that has received nothing for an hour is removed when its room is needed. The operator sets another limit for one publisher with `image_limit_bytes`, a number of bytes or `null` for the registry's own limit, on the update of §5.6. An account creates one publisher; operator accounts create as many as they need.
 
 **Audit logs (§13).** Kept forever, backed up with the registry's primary Postgres database; no automated expiry. Operators read them through §13.4 or directly in the database.
 
