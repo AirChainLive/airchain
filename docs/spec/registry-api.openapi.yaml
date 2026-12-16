@@ -844,7 +844,11 @@ paths:
               schema: { $ref: "#/components/schemas/PublisherCreated" }
         "400": { $ref: "#/components/responses/MalformedRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
-        "403": { $ref: "#/components/responses/Forbidden" }
+        "403":
+          description: A PAT, or the registry's namespace rules refuse the claim (`FORBIDDEN`), or the account has created as many publishers as the registry allows (`PUBLISHER_LIMIT_REACHED`).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
         "409": { $ref: "#/components/responses/Conflict" }
         "429": { $ref: "#/components/responses/RateLimited" }
         default: { $ref: "#/components/responses/Error" }
@@ -1994,7 +1998,8 @@ components:
               type: string
               description: |
                 `MALFORMED_REQUEST`, `UNAUTHORIZED`, `FORBIDDEN`,
-                `NOT_FOUND`, `CONFLICT`, `MANIFEST_INVALID`,
+                `PUBLISHER_LIMIT_REACHED`, `NOT_FOUND`, `CONFLICT`,
+                `MANIFEST_INVALID`,
                 `QUALITY_GATE_FAILED`, `NODE_NOT_FOUND`,
                 `VERSION_NOT_FOUND`, `VERSION_DELETED`,
                 `MANIFEST_TOO_LARGE`, `RATE_LIMITED` or `INTERNAL_ERROR`.

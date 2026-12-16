@@ -823,7 +823,9 @@ Returns `201 Created`:
 
 `warnings` holds advisories about the creation as `{ code, message }` entries.
 
-**Failure modes:** `400 MALFORMED_REQUEST`, `401 UNAUTHORIZED`, `403 FORBIDDEN` (a PAT, or the registry's namespace rules refuse the claim), `409 CONFLICT` (the name is taken).
+A registry MAY limit how many publishers an account can create. It refuses a further one with `403 PUBLISHER_LIMIT_REACHED`, and the message names the publisher the account has. Being a member of other publishers (§5.5) does not count.
+
+**Failure modes:** `400 MALFORMED_REQUEST`, `401 UNAUTHORIZED`, `403 FORBIDDEN` (a PAT, or the registry's namespace rules refuse the claim), `403 PUBLISHER_LIMIT_REACHED`, `409 CONFLICT` (the name is taken).
 
 ### 5.5 Manage members
 
@@ -1120,6 +1122,7 @@ Error codes:
 | `MALFORMED_REQUEST` | 400 | Body parse failure, or a malformed parameter (a `ref` without a version specifier, §4.5) |
 | `UNAUTHORIZED` | 401 | No auth |
 | `FORBIDDEN` | 403 | Auth OK, not allowed |
+| `PUBLISHER_LIMIT_REACHED` | 403 | The account has created as many publishers as the registry allows (§5.4) |
 | `NOT_FOUND` | 404 | Resource missing, or not visible to the caller |
 | `CONFLICT` | 409 | Already exists / out of order |
 | `MANIFEST_INVALID` | 422 | Schema validation failure |
@@ -1595,7 +1598,7 @@ A pull without valid credentials is answered `401` with the challenge of §12.2 
 |---|---|
 | `401 UNAUTHORIZED`, with the challenge of §12.2 | The credentials are missing, malformed, unknown, revoked or expired, and the name does not allow anonymous pulls. The answer is the same for a restricted, a private, an unknown and an unpublished name. |
 | `403 DENIED` | The credentials are valid and the caller can see the node. Its `downloads` is `restricted`, and the caller is neither a member of the publisher nor a person the publisher gave access to the node. |
-| `404 NAME_UNKNOWN` | The credentials are valid, and no media function is published under the name. This holds for a name whose image was pushed before its first publish (§12.3), and for a sub-chain or an airchain. A private publisher's image, and a private node's, answers the same to a caller who cannot see the node. |
+| `404 NAME_UNKNOWN` | The credentials are valid, and no media function is published under the name. This holds for a name whose image was pushed before its first publish, except for the `HEAD` of §12.3, and for a sub-chain or an airchain. A private publisher's image, and a private node's, answers the same to a caller who cannot see the node. |
 | `404 MANIFEST_UNKNOWN`, `404 BLOB_UNKNOWN` | The node is known; the image manifest or blob is not stored. |
 | `400 NAME_INVALID` | The path is not a repository of two segments, or a reference or digest is malformed. |
 | `405 UNSUPPORTED` | An operation of the OCI specification that the proxy does not serve, such as a tag list. |
@@ -1659,7 +1662,15 @@ answers `403 DENIED`.
 A pull of `<pub>/<name>` with valid credentials answers `404 NAME_UNKNOWN`
 while no media function is published under `<name>`, even when an image
 was pushed there; without them it answers `401` (§12.1). Once the
-media function is published, the image is served under the rules of §12.1. The probe of §5.1 step 11 finds an
+media function is published, the image is served under the rules of §12.1.
+
+One request is answered before the publish: a `HEAD` of a manifest or a
+blob under `<pub>/<name>`, from a user who may push to that name, answers
+as it does after the publish. A client asks this way what the registry
+holds and sends only the rest. A `GET` is not answered this way, and to
+everybody else the name stays unknown.
+
+The probe of §5.1 step 11 finds an
 image this registry holds for that name and reference, on the first
 publish of the name too.
 
@@ -1667,7 +1678,25 @@ Finalize hashes the assembled blob, verifies the digest, and stores it
 under its content address. A registry MUST NOT expose a blob under a
 digest it has not verified.
 
-### 12.4 Storage layout (informative)
+### 12.4 Limits
+
+A registry MAY limit the bytes it stores for one publisher, for one
+image and in total, and the size of an image manifest. It SHOULD publish
+its limits. Appendix B gives one operator's.
+
+What a publisher uses is what the registry stores for it. A blob that
+several of its images share counts once. A registry MAY also count the
+bytes an upload has sent before the upload is finished.
+
+A push that exceeds a limit MUST be answered `403 DENIED`. The message
+SHOULD name the limit, what is used and whom to ask. The answer MUST NOT
+be `429` or a `5xx` status: a client sends such a request again.
+
+A publisher that has reached its limit MUST still be able to delete
+(§12.3), and to push again an image the registry holds under the same
+reference. Reaching a limit MUST NOT affect pulls.
+
+### 12.5 Storage layout (informative)
 
 One layout that fits this surface:
 
@@ -2128,7 +2157,9 @@ The session cookie is `__Secure-authjs.session-token` (`authjs.session-token` ov
 
 **Rate limits (§9).** Anonymous read: 60 requests a minute. Token: 30 a minute. Session: 120 a minute. Each allowance refills continuously.
 
-**OCI proxy (§12).** Blobs, manifests and upload state live in a Cloudflare R2 bucket bound into the Worker as `AIRCHAIN_BLOBS`, in the §12.4 layout. An upload session's multipart-upload state lives at `uploads/<uuid>.json`; the bytes accumulate at `uploads/<uuid>` through R2 `uploadPart`; finalize hashes the assembled object, verifies the digest and re-puts it under `blobs/<digest>`. The 401 challenge is `WWW-Authenticate: Basic realm="airchain.live"`. `OCI_PROXY_ENABLED=false` switches the proxy off.
+**OCI proxy (§12).** Blobs, manifests and upload state live in a Cloudflare R2 bucket bound into the Worker as `AIRCHAIN_BLOBS`, in the §12.5 layout. An upload session's multipart-upload state lives at `uploads/<uuid>.json`; the bytes accumulate at `uploads/<uuid>` through R2 `uploadPart`; finalize hashes the assembled object, verifies the digest and re-puts it under `blobs/<digest>`. The 401 challenge is `WWW-Authenticate: Basic realm="airchain.live"`. `OCI_PROXY_ENABLED=false` switches the proxy off.
+
+**Limits (§5.4, §12.4).** A publisher stores up to 10 GB of images, and 100 GB once it is verified. One image is at most 5 GB: its config and its layers, compressed, for one platform. An image manifest is at most 4 MiB. When the registry holds 1 TB in total, it takes no upload from any publisher; pulls go on. Sizes are decimal: 1 GB is 1,000,000,000 bytes. The bytes of an open upload count, and an upload that has received nothing for an hour is removed when its room is needed. The operator sets another limit for one publisher with `image_limit_bytes`, a number of bytes or `null` for the registry's own limit, on the update of §5.6. An account creates one publisher; operator accounts create as many as they need.
 
 **Audit logs (§13).** Kept forever, backed up with the registry's primary Postgres database; no automated expiry. Operators read them through §13.4 or directly in the database.
 
