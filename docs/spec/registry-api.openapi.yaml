@@ -1430,12 +1430,62 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/ServiceDescription" }
 
+  /api/v1/oci/token:
+    get:
+      tags: [oci]
+      operationId: ociToken
+      summary: The token for a client's next `/v2` requests (registry-api.md §12.2).
+      description: |
+        The 401 challenge of `/v2` names this address. Without
+        credentials the answer holds the token `anonymous`. With a valid
+        personal access token, as the password of a Basic credential or
+        as a Bearer token, it holds that same token. The token carries
+        no rights: each `/v2` request is decided when it is made.
+      security:
+        - {}
+        - patBasic: []
+        - patAuth: []
+      parameters:
+        - name: service
+          in: query
+          schema: { type: string }
+          description: The `service` of the challenge. Accepted and not used.
+        - name: scope
+          in: query
+          schema: { type: string }
+          description: The `scope` of the challenge. Accepted and not used.
+      responses:
+        "200":
+          description: The token.
+          headers:
+            Cache-Control:
+              schema: { type: string, const: no-store }
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [token, access_token, expires_in, issued_at]
+                properties:
+                  token: { type: string }
+                  access_token:
+                    type: string
+                    description: The same value as `token`.
+                  expires_in:
+                    type: integer
+                    description: Seconds after which the client asks again.
+                  issued_at: { type: string, format: date-time }
+        "401":
+          description: Credentials that are present and not valid (`UNAUTHORIZED`). The answer carries no challenge.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OciErrors" }
+
   /v2/:
     get:
       tags: [oci]
       operationId: ociPing
       summary: OCI API ping (registry-api.md §12.1).
-      description: Answers 200 to a request that carries a valid personal access token, and 401 with the challenge to any other.
+      description: Answers 200 to a request that carries a valid personal access token, and 401 with the challenge to any other, the anonymous token included.
       security:
         - patBasic: []
         - patAuth: []
@@ -1736,9 +1786,9 @@ components:
       scheme: basic
       description: |
         A personal access token, `airchain_pat_...`, as the password of
-        a Basic credential, the form an OCI client sends to `/v2` after
-        the Basic challenge (registry-api.md §12.2). The username is
-        ignored. Where an operation lists a scope, it is the scope the
+        a Basic credential, the form an image client sends to the token
+        endpoint after a login, and may send to `/v2` (registry-api.md
+        §12.2). The username is ignored. Where an operation lists a scope, it is the scope the
         token needs, as for `patAuth`.
 
   parameters:
@@ -1960,8 +2010,9 @@ components:
     OciUnauthorized:
       description: |
         No valid credential for this repository (`UNAUTHORIZED`). The
-        response carries a `WWW-Authenticate: Basic realm="<registry-host>"`
-        challenge.
+        response carries a `WWW-Authenticate: Bearer` challenge whose
+        `realm` is the address of the token endpoint (registry-api.md
+        §12.2).
       headers:
         WWW-Authenticate:
           schema: { type: string }

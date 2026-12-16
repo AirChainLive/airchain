@@ -1179,7 +1179,7 @@ A registry limits requests by class. The classes:
 | Token | personal access token | Every request a PAT authenticates on an endpoint that needs authentication. |
 | Session | user | Every request a session authenticates on an endpoint that needs authentication. |
 
-The health check (§17.3), the service description (§17.4) and pulls through the OCI proxy (§12.1) are not counted.
+The health check (§17.3), the service description (§17.4), the token endpoint (§12.2) and pulls through the OCI proxy (§12.1) are not counted.
 
 A registry sets its own figures (Appendix B gives one operator's). The limits depend only on the class of request. They are the same for every publisher tier (§11), sponsor and paying customer.
 
@@ -1604,30 +1604,53 @@ A pull without valid credentials is answered `401` with the challenge of §12.2 
 | `405 UNSUPPORTED` | An operation of the OCI specification that the proxy does not serve, such as a tag list. |
 | `503 DENIED` | The proxy is switched off or has no blob store. |
 
-The ping answers `200` to a request that carries a valid personal access token, and `401` with the challenge to any other, so a container engine offers its credentials. A `docker login` with a personal access token as the password succeeds on it, and the engine then pulls, and pushes (§12.3), with that token.
+The ping answers `200` to a request that carries a valid personal access token, and `401` with the challenge of §12.2 to any other, the anonymous token included. A container engine learns from that challenge where the token endpoint is. A `docker login` with a personal access token as the password succeeds on the ping, and the engine then pulls, and pushes (§12.3), with that token. Without a login the engine pulls with the anonymous token, so an image that allows anonymous pulls needs no login.
 
 ### 12.2 Credentials
 
-The proxy takes a personal access token (§3.2) in the `Authorization`
-header, in either form:
+The credential of a `/v2` request is a personal access token (§3.2). The proxy MUST accept it in the `Authorization` header in either form:
 
-- `Authorization: Basic <base64(username:password)>`: the password is
-  the token, and the username is ignored. This is what an OCI client
-  sends after the Basic challenge below, for example after
-  `docker login <registry-host>` with the token as the password.
-- `Authorization: Bearer <token>`: works with `oras --header`
-  style clients and custom Docker credential helpers.
+- `Authorization: Basic <base64(username:password)>`: the password is the token, and the username is ignored.
+- `Authorization: Bearer <token>`.
 
-On 401 the proxy emits a `WWW-Authenticate: Basic realm="<registry-host>"`
-challenge. A Bearer challenge would send Docker into a token-exchange
-flow this API does not define.
+A Bearer value that is not a personal access token is not a credential. The proxy MUST answer such a request as it answers one without an `Authorization` header.
 
-A server that pulls images, for example a Kubernetes cluster with an
-image-pull secret, presents a token the same way. The customer creates
-the token in their own account, with the `read` scope (§3.2), and keeps
-it in the server's own configuration. The publisher gives that person
-access (§2.1) and never hands out a secret. An airchain file never
-carries a credential (airchain-spec.md Part 5 rule 10).
+**Challenge.** Every `401` of `/v2` MUST carry a Bearer challenge that names the token endpoint:
+
+```
+WWW-Authenticate: Bearer realm="https://<registry-host>/api/v1/oci/token",service="<registry-host>",scope="repository:<publisher>/<node>:pull"
+```
+
+- `realm` is the absolute URL of the token endpoint. A client MUST take the address from here.
+- `service` is the host of the registry.
+- `scope` is present when the request is for a repository. Its actions are `pull` on the requests of §12.1 and `pull,push` on those of §12.3. It repeats the name in the request, and says nothing about whether that name exists.
+
+**Token endpoint.** `GET /v1/oci/token` gives a client the token for its next `/v2` requests. This is the token authentication that container engines implement.
+
+| Request | Answer |
+|---|---|
+| No `Authorization` header | `200` with the token `anonymous` |
+| A valid personal access token with any scope, as the password of `Basic` or as `Bearer` | `200` with that same personal access token |
+| Any other credentials | `401 UNAUTHORIZED` |
+
+```json
+{
+  "token": "anonymous",
+  "access_token": "anonymous",
+  "expires_in": 300,
+  "issued_at": "2026-01-12T22:30:00Z"
+}
+```
+
+`token` and `access_token` MUST hold the same value. `expires_in` is the number of seconds after which the client asks again. It does not limit a personal access token.
+
+The endpoint MUST accept the query parameters `service` and `scope`, and MUST ignore parameters it does not know. It MUST NOT answer credentials that are not valid with the anonymous token, so a `docker login` with a wrong, revoked or expired token fails. A client that holds such a token gets `401` here for an image that allows anonymous pulls too, until it logs in again or logs out.
+
+Every answer MUST carry `Cache-Control: no-store`, and a registry MUST NOT write a token to a log. An error has the shape of the OCI Distribution Specification, as on `/v2`. A `POST` MUST be answered `404`, so that a client that tries an OAuth request first falls back to `GET`.
+
+**Access.** The token carries no rights. The proxy MUST decide each `/v2` request from the access that holds at that moment (§2.1, §5.5), so a change of access, or a revoked token, counts for the next request.
+
+A server that pulls images, for example a Kubernetes cluster with an image-pull secret, presents a personal access token the same way. The customer creates the token in their own account, with the `read` scope (§3.2), and keeps it in the server's own configuration. The publisher gives that person access (§2.1) and never hands out a secret. An airchain file never carries a credential (airchain-spec.md Part 5 rule 10).
 
 ### 12.3 Push
 
@@ -2157,7 +2180,7 @@ The session cookie is `__Secure-authjs.session-token` (`authjs.session-token` ov
 
 **Rate limits (§9).** Anonymous read: 60 requests a minute. Token: 30 a minute. Session: 120 a minute. Each allowance refills continuously.
 
-**OCI proxy (§12).** Blobs, manifests and upload state live in a Cloudflare R2 bucket bound into the Worker as `AIRCHAIN_BLOBS`, in the §12.5 layout. An upload session's multipart-upload state lives at `uploads/<uuid>.json`; the bytes accumulate at `uploads/<uuid>` through R2 `uploadPart`; finalize hashes the assembled object, verifies the digest and re-puts it under `blobs/<digest>`. The 401 challenge is `WWW-Authenticate: Basic realm="airchain.live"`. `OCI_PROXY_ENABLED=false` switches the proxy off.
+**OCI proxy (§12).** Blobs, manifests and upload state live in a Cloudflare R2 bucket bound into the Worker as `AIRCHAIN_BLOBS`, in the §12.5 layout. An upload session's multipart-upload state lives at `uploads/<uuid>.json`; the bytes accumulate at `uploads/<uuid>` through R2 `uploadPart`; finalize hashes the assembled object, verifies the digest and re-puts it under `blobs/<digest>`. The 401 challenge is `WWW-Authenticate: Bearer realm="https://airchain.live/api/v1/oci/token",service="airchain.live"`, followed by the `scope` when the request is for a repository. `OCI_PROXY_ENABLED=false` switches the proxy off.
 
 **Limits (§5.4, §12.4).** A publisher stores up to 10 GB of images, and 100 GB once it is verified. One image is at most 5 GB: its config and its layers, compressed, for one platform. An image manifest is at most 4 MiB. When the registry holds 1 TB in total, it takes no upload from any publisher; pulls go on. Sizes are decimal: 1 GB is 1,000,000,000 bytes. The bytes of an open upload count, and an upload that has received nothing for an hour is removed when its room is needed. The operator sets another limit for one publisher with `image_limit_bytes`, a number of bytes or `null` for the registry's own limit, on the update of §5.6. An account creates one publisher; operator accounts create as many as they need.
 
