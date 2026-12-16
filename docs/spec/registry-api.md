@@ -841,8 +841,8 @@ A member has one role:
 | Role | May |
 |---|---|
 | `publisher` | Publish, update node metadata and yank; read the member list. |
-| `admin` | Everything a `publisher` may, and: update the publisher, manage members, delete a yanked version, request verification. |
-| `owner` | The role of the user who created the publisher. It carries the rights of `admin`. |
+| `admin` | Everything a `publisher` may, and: update the publisher, add members, change and remove members who are not an `owner`, delete a yanked version, request verification. |
+| `owner` | Everything an `admin` may, and: change and remove an `owner`. The role of the user who created the publisher (§5.4); no request of this section gives it. |
 
 `username` is the user's name at the registry's identity provider (Appendix B).
 
@@ -864,13 +864,20 @@ A member has one role:
 }
 ```
 
-**Add.** `POST` with `{ "username": "<name>", "role": "publisher" | "admin" }`. Requires `org:admin` and the `admin` or `owner` role. Returns `201` with the member, in the shape of a list item. Adding a user who is already a member sets their role. A user must have signed in to the registry once before they can be added; an unknown `username` is `404 NOT_FOUND`.
+**Add.** `POST` with `{ "username": "<name>", "role": "publisher" | "admin" }`. Requires `org:admin` and the `admin` or `owner` role. Returns `201` with the member, in the shape of a list item. A user must have signed in to the registry once before they can be added. A user who is already a member keeps their role, and the request is refused with `409 CONFLICT`; `PATCH` changes a role.
 
-**Change a role.** `PATCH` with `{ "role": "publisher" | "admin" }`. Same requirements. Returns `200` with `{ username, user_id, role }`. `404 NOT_FOUND` when the user is unknown or is not a member.
+**Change a role.** `PATCH` with `{ "role": "publisher" | "admin" }`. Same requirements, and only an `owner` changes the role of an `owner`. Returns `200` with `{ username, user_id, role }`.
 
-**Remove.** `DELETE`. Same requirements. Returns `204`, also when the user is not a member. An unknown user is `404 NOT_FOUND`.
+**Remove.** `DELETE`. Same requirements, and only an `owner` removes an `owner`. Returns `204`, also when the user is not a member.
 
-A publisher always has an admin: a change or a removal that would leave it with no `admin` or `owner` is refused with `409 CONFLICT`.
+A publisher keeps its last `owner`, also when it has an `admin`. A publisher without an `owner` keeps its last `admin`. A change or a removal that would break this is refused with `409 CONFLICT`. These rules also hold when a user changes or removes their own membership.
+
+**Failure modes** of the three requests:
+- `400 MALFORMED_REQUEST`: no `username` to add, or a `role` that is not `publisher` or `admin`.
+- `401 UNAUTHORIZED`: no auth.
+- `403 FORBIDDEN`: a token without `org:admin`, a user without the `admin` or `owner` role on the publisher, or an `admin` who changes or removes an `owner`.
+- `404 NOT_FOUND`: the publisher or the user is unknown, or the user whose role to change is not a member.
+- `409 CONFLICT`: the user to add is already a member, or the request would demote or remove the last `owner`, or the last `admin` of a publisher without an `owner`.
 
 ### 5.6 Update a publisher
 
