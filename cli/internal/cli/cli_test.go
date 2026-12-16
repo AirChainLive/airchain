@@ -41,7 +41,7 @@ func TestPerCommand_HelpAndArgValidation(t *testing.T) {
 	}{
 		{"search", []string{"search", "registry", "--limit"}},
 		{"pull", []string{"pull", "<publisher>", "--output"}},
-		{"login", []string{"login", "Personal access token", "credentials.toml"}},
+		{"login", []string{"login", "Personal access token", "credentials.toml", "--registry names", "$AIRCHAIN_REGISTRY_URL names", "else https://airchain.live"}},
 		{"publish", []string{"publish", "manifest", "--dry-run"}},
 	}
 	for _, tc := range cases {

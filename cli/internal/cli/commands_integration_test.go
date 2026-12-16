@@ -391,6 +391,9 @@ func TestLogin_HappyPathSavesCredentials(t *testing.T) {
 	if !strings.Contains(string(body), "my-pat-token") {
 		t.Errorf("expected token persisted, got: %s", body)
 	}
+	if strings.Contains(string(body), "default") {
+		t.Errorf("the file marks a default registry, which no command reads: %s", body)
+	}
 	info, _ := os.Stat(credsPath)
 	if info.Mode().Perm() != 0o600 {
 		t.Errorf("expected mode 0600, got %o", info.Mode().Perm())
