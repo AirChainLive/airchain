@@ -5,7 +5,7 @@
 # Two nodes share an MXL Domain, and a one-shot "platform" service takes
 # them live over NMOS:
 #
-#   test-pattern  ->  mxl-domain (volume)  ->  file-record  ->  recordings/
+#   test-pattern  ->  MXL Domain  ->  file-record  ->  recordings/
 #
 # test-pattern writes a v210 video flow and a float32 audio flow.
 # file-record reads both, encodes H.264 and AAC, and writes
@@ -30,14 +30,19 @@
 
 name: airchain-quickstart
 
-volumes:
-  # The MXL Domain. tmpfs, because MXL flows are memory-mapped files.
-  mxl-domain:
-    driver: local
-    driver_opts:
-      device: none
-      type: tmpfs
-      o: nosuid,strictatime,uid=1000,gid=1000,mode=0755
+# The MXL Domain: the directory /dev/shm/airchain-quickstart of the Docker
+# host. It is shared memory, because MXL flows are memory-mapped files.
+# Every service mounts it at /mxl-domain. On a Linux host it is the host's
+# own /dev/shm, so a tool on the host reads the flows there (README.md,
+# "Watch a flow"). With Docker Desktop it is inside Docker's Linux VM.
+# Docker creates the directory for root, and the platform service gives it
+# to uid 1000, the user the nodes run as.
+x-mxl-domain: &mxl-domain
+  type: bind
+  source: /dev/shm/airchain-quickstart
+  target: /mxl-domain
+  bind:
+    create_host_path: true
 
 services:
   # -----------------------------------------------------------------
@@ -54,9 +59,7 @@ services:
     environment:
       MXL_DOMAIN: /mxl-domain
     volumes:
-      - type: volume
-        source: mxl-domain
-        target: /mxl-domain
+      - *mxl-domain
     ports:
       - "127.0.0.1:8080:8080" # settings endpoint
       - "127.0.0.1:3212:3212" # NMOS APIs
@@ -77,9 +80,7 @@ services:
     environment:
       MXL_DOMAIN: /mxl-domain
     volumes:
-      - type: volume
-        source: mxl-domain
-        target: /mxl-domain
+      - <<: *mxl-domain
         read_only: true
       - type: bind
         source: ./recordings
@@ -105,9 +106,7 @@ services:
       MXL_DOMAIN: /mxl-domain
       SETTINGS_DIR: /platform/settings
     volumes:
-      - type: volume
-        source: mxl-domain
-        target: /mxl-domain
+      - *mxl-domain
       - type: bind
         source: ./go-live.py
         target: /platform/go-live.py

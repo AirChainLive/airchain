@@ -4,7 +4,8 @@
 The quickstart's platform: it takes the two nodes live, as a platform does
 (docs/spec/node-manifest.md, section 6.4). Python standard library only.
 
-  1. The Domain. It writes domain_def.json, with a new id, a label and a
+  1. The Domain. It gives the Domain directory to the user the nodes run
+     as, and writes domain_def.json, with a new id, a label and a
      description, into the MXL Domain, unless the Domain has one. That id
      is the Domain's NMOS identity (mxl_domain_id).
   2. Settings. It sends each node the complete set of its settings with one
@@ -35,6 +36,10 @@ from pathlib import Path
 
 DOMAIN = Path(os.environ.get("MXL_DOMAIN", "/mxl-domain"))
 SETTINGS = Path(os.environ.get("SETTINGS_DIR", "/platform/settings"))
+
+# The user the nodes run as (docker/README.md). A node writes its flows
+# into the Domain directory, so the directory is theirs.
+NODE_UID = NODE_GID = 1000
 
 # Each node's settings endpoint and NMOS APIs, at the address the platform
 # gave it (its service name) and the ports its manifest declares.
@@ -80,6 +85,20 @@ def retry(what: str, attempt, seconds: float = 60.0):
         if time.monotonic() > deadline:
             sys.exit(f"[platform] gave up waiting for {what}")
         time.sleep(1)
+
+
+def own_domain() -> None:
+    """Gives the Domain directory to the user the nodes run as. Docker
+    creates the directory for root."""
+    status = DOMAIN.stat()
+    if (status.st_uid, status.st_gid) == (NODE_UID, NODE_GID):
+        return
+    try:
+        os.chown(DOMAIN, NODE_UID, NODE_GID)
+    except PermissionError:
+        sys.exit(f"[platform] {DOMAIN} is not writable for uid {NODE_UID}, "
+                 "and the platform may not change its owner")
+    say(f"gave {DOMAIN} to uid {NODE_UID}")
 
 
 def domain_id() -> str:
@@ -142,6 +161,7 @@ def activate(node: str, kind: str, resource_id: str, params: dict, sender_id: st
 
 
 def main() -> int:
+    own_domain()
     domain = domain_id()
     say(f"MXL Domain {DOMAIN}, id {domain}")
 

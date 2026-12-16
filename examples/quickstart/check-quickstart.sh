@@ -8,10 +8,12 @@
 #   1. starts test-pattern and file-record;
 #   2. runs the platform, which takes the flows live, and checks that it
 #      reports "the nodes are live";
-#   3. checks that recordings/output.mp4 grows;
-#   4. stops the stack, which finishes the file, and plays the file's
+#   3. on a Linux host, checks that the host sees the two flows in the
+#      MXL Domain, /dev/shm/airchain-quickstart;
+#   4. checks that recordings/output.mp4 grows;
+#   5. stops the stack, which finishes the file, and plays the file's
 #      video and audio streams with gst-launch-1.0;
-#   5. removes the recording, the containers and the MXL Domain volume.
+#   6. removes the recording, the containers and the MXL Domain.
 #
 #   examples/quickstart/check-quickstart.sh
 #
@@ -24,6 +26,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 run_seconds=${RUN_SECONDS:-10}
 recording=recordings/output.mp4
+domain=/dev/shm/airchain-quickstart
 compose=(docker compose)
 started=false
 
@@ -40,6 +43,8 @@ finish() {
         # The recording belongs to uid 1000; remove it from inside a container.
         docker run --rm --entrypoint rm -v "$PWD/recordings:/recordings" \
             airchain-file-record:dev -f /recordings/output.mp4 || true
+        docker run --rm --user 0 --entrypoint rm -v /dev/shm:/shm \
+            airchain-file-record:dev -rf "/shm/${domain##*/}" || true
     fi
     if [ "$status" -eq 0 ]; then say "passed"; else say "FAILED"; fi
     exit "$status"
@@ -76,6 +81,17 @@ printf '%s\n' "$log"
 if ! printf '%s\n' "$log" | grep -q '\[platform\] the nodes are live'; then
     say "the platform did not report that the nodes are live"
     exit 1
+fi
+
+# On a Linux host the Domain is the host's own shared memory. With Docker
+# Desktop it is inside Docker's Linux VM, and the host has no such path.
+if [ "$(uname -s)" = Linux ]; then
+    flows=$(find "$domain" -maxdepth 1 -type d -name '*.mxl-flow' | wc -l)
+    say "the host sees $flows flows in $domain"
+    if [ "$flows" -ne 2 ]; then
+        say "the host does not see the two flows of the graph"
+        exit 1
+    fi
 fi
 
 size() {
