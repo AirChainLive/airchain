@@ -62,9 +62,12 @@ dumb-init
 The image runs no D-Bus and no Avahi daemon. Without them nmos-cpp finds no
 NMOS registry by DNS-SD and does not advertise the node, and the node's
 NMOS APIs work all the same: a platform reads them at the address it gave
-the node (node-manifest.md section 6.1). nmos-cpp keeps trying, so the log
-carries `DNSServiceBrowse reported error: -65537` lines and warnings from
-the Avahi compatibility layer; they are expected.
+the node (node-manifest.md section 6.1). A few errors and warnings about
+DNS-SD at the start of the pipeline are expected, such as
+`DNSServiceBrowse reported error: -65537`. nmos-cpp searches again every
+second and logs the same messages each time. The wrapper writes each of
+them once and leaves the repeats out of the log, until a search finds an
+API. Every other line of `nvnmosd` is in the log.
 
 Two details of the pipelines keep an activation from failing. An
 activation puts the MXL writer in place of a placeholder, and the stream

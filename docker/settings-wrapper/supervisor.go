@@ -163,7 +163,7 @@ func (s *supervisor) start(next launch) (*process, error) {
 			return nil, err
 		}
 	}
-	tool, err := spawn(next.Args, next.Env)
+	tool, err := spawn(next.Args, next.Env, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -184,11 +184,15 @@ func (s *supervisor) start(next launch) (*process, error) {
 // spawn starts a program with env added to the wrapper's environment. The
 // program gets its own process group, so that a signal meant for the
 // wrapper reaches it only through the wrapper, and a stop signal reaches
-// every process it started.
-func spawn(args, env []string) (*process, error) {
+// every process it started. Its standard output goes through filter, when
+// there is one.
+func spawn(args, env []string, filter *discoveryLog) (*process, error) {
 	cmd := exec.Command(args[0], args[1:]...)
 	cmd.Env = append(os.Environ(), env...)
 	cmd.Stdout = os.Stdout
+	if filter != nil {
+		cmd.Stdout = filter
+	}
 	cmd.Stderr = os.Stderr
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	if err := cmd.Start(); err != nil {
@@ -197,6 +201,9 @@ func spawn(args, env []string) (*process, error) {
 	p := &process{cmd: cmd, done: make(chan struct{})}
 	go func() {
 		_ = cmd.Wait()
+		if filter != nil {
+			filter.flush()
+		}
 		p.status = exitStatus(cmd.ProcessState)
 		close(p.done)
 	}()
