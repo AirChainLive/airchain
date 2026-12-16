@@ -4,10 +4,13 @@
 //
 //	[registry."airchain.live"]
 //	token = "airchain_pat_..."
-//	default = true
 //
 //	[registry."localhost:3000"]
 //	token = "dev_pat_..."
+//
+// The file holds tokens only. It does not say which registry a command
+// uses. Keys the CLI does not know are ignored on load and left out of
+// the next save.
 //
 // Path resolution (in order):
 //  1. $XDG_CONFIG_HOME/airchain/credentials.toml when XDG_CONFIG_HOME is set
@@ -24,7 +27,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
 
 	"github.com/BurntSushi/toml"
@@ -32,8 +34,7 @@ import (
 
 // Entry is a single registry credential.
 type Entry struct {
-	Token   string `toml:"token"`
-	Default bool   `toml:"default,omitempty"`
+	Token string `toml:"token"`
 }
 
 // Store is the in-memory representation of credentials.toml.
@@ -53,18 +54,10 @@ func (s *Store) Get(host string) (Entry, bool) {
 	return e, ok
 }
 
-// Set stores an entry for host. If isDefault is true, all other
-// entries are demoted to default=false.
-func (s *Store) Set(host string, e Entry, isDefault bool) {
+// Set stores an entry for host.
+func (s *Store) Set(host string, e Entry) {
 	if s.Registry == nil {
 		s.Registry = make(map[string]Entry)
-	}
-	if isDefault {
-		for k, v := range s.Registry {
-			v.Default = false
-			s.Registry[k] = v
-		}
-		e.Default = true
 	}
 	s.Registry[host] = e
 }
@@ -74,26 +67,6 @@ func (s *Store) Delete(host string) {
 	if s.Registry != nil {
 		delete(s.Registry, host)
 	}
-}
-
-// DefaultHost returns the host marked default=true, or "" if none.
-// When multiple entries claim default, the lexicographically-first
-// host wins (deterministic + matches what the user sees on disk).
-func (s *Store) DefaultHost() string {
-	if s == nil || len(s.Registry) == 0 {
-		return ""
-	}
-	var hosts []string
-	for h, e := range s.Registry {
-		if e.Default {
-			hosts = append(hosts, h)
-		}
-	}
-	if len(hosts) == 0 {
-		return ""
-	}
-	sort.Strings(hosts)
-	return hosts[0]
 }
 
 // DefaultPath returns the path used when CredentialsPath is not

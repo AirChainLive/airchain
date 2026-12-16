@@ -27,8 +27,8 @@ func TestLoad_MissingFileReturnsEmptyStore(t *testing.T) {
 func TestSaveLoad_RoundTrip(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "creds.toml")
 	in := &credentials.Store{}
-	in.Set("airchain.live", credentials.Entry{Token: "airchain_pat_AAA"}, true)
-	in.Set("localhost:3000", credentials.Entry{Token: "dev_BBB"}, false)
+	in.Set("airchain.live", credentials.Entry{Token: "airchain_pat_AAA"})
+	in.Set("localhost:3000", credentials.Entry{Token: "dev_BBB"})
 	if err := credentials.Save(path, in); err != nil {
 		t.Fatalf("Save: %v", err)
 	}
@@ -38,15 +38,12 @@ func TestSaveLoad_RoundTrip(t *testing.T) {
 		t.Fatalf("Load: %v", err)
 	}
 	gotA, ok := out.Get("airchain.live")
-	if !ok || gotA.Token != "airchain_pat_AAA" || !gotA.Default {
+	if !ok || gotA.Token != "airchain_pat_AAA" {
 		t.Errorf("airchain.live entry wrong: %+v", gotA)
 	}
 	gotB, ok := out.Get("localhost:3000")
-	if !ok || gotB.Token != "dev_BBB" || gotB.Default {
+	if !ok || gotB.Token != "dev_BBB" {
 		t.Errorf("localhost entry wrong: %+v", gotB)
-	}
-	if out.DefaultHost() != "airchain.live" {
-		t.Errorf("DefaultHost = %q", out.DefaultHost())
 	}
 }
 
@@ -56,7 +53,7 @@ func TestSave_FileMode0600(t *testing.T) {
 	}
 	path := filepath.Join(t.TempDir(), "creds.toml")
 	s := &credentials.Store{}
-	s.Set("airchain.live", credentials.Entry{Token: "x"}, true)
+	s.Set("airchain.live", credentials.Entry{Token: "x"})
 	if err := credentials.Save(path, s); err != nil {
 		t.Fatalf("Save: %v", err)
 	}
@@ -79,7 +76,7 @@ func TestSave_OverwriteFixesPermissiveMode(t *testing.T) {
 		t.Fatalf("seed: %v", err)
 	}
 	s := &credentials.Store{}
-	s.Set("airchain.live", credentials.Entry{Token: "x"}, true)
+	s.Set("airchain.live", credentials.Entry{Token: "x"})
 	if err := credentials.Save(path, s); err != nil {
 		t.Fatalf("Save: %v", err)
 	}
@@ -89,33 +86,9 @@ func TestSave_OverwriteFixesPermissiveMode(t *testing.T) {
 	}
 }
 
-func TestSet_DefaultDemotesOthers(t *testing.T) {
-	s := &credentials.Store{}
-	s.Set("host-a", credentials.Entry{Token: "a"}, true)
-	s.Set("host-b", credentials.Entry{Token: "b"}, true)
-	a, _ := s.Get("host-a")
-	b, _ := s.Get("host-b")
-	if a.Default {
-		t.Errorf("expected host-a to lose default after host-b set as default")
-	}
-	if !b.Default {
-		t.Errorf("expected host-b to be default")
-	}
-}
-
-func TestSet_NonDefaultLeavesExistingDefault(t *testing.T) {
-	s := &credentials.Store{}
-	s.Set("host-a", credentials.Entry{Token: "a"}, true)
-	s.Set("host-b", credentials.Entry{Token: "b"}, false)
-	a, _ := s.Get("host-a")
-	if !a.Default {
-		t.Error("expected host-a to remain default")
-	}
-}
-
 func TestDelete(t *testing.T) {
 	s := &credentials.Store{}
-	s.Set("host-a", credentials.Entry{Token: "a"}, true)
+	s.Set("host-a", credentials.Entry{Token: "a"})
 	s.Delete("host-a")
 	if _, ok := s.Get("host-a"); ok {
 		t.Error("expected entry to be gone after Delete")
@@ -181,7 +154,7 @@ func TestSave_CreatesParentDirectoryIfMissing(t *testing.T) {
 	tmp := t.TempDir()
 	path := filepath.Join(tmp, "deeper", "more", "creds.toml")
 	s := &credentials.Store{}
-	s.Set("h", credentials.Entry{Token: "t"}, false)
+	s.Set("h", credentials.Entry{Token: "t"})
 	if err := credentials.Save(path, s); err != nil {
 		t.Fatalf("Save: %v", err)
 	}
@@ -202,18 +175,46 @@ func TestLoad_MalformedTOMLReturnsError(t *testing.T) {
 
 func TestSet_OverwritesExistingEntry(t *testing.T) {
 	s := &credentials.Store{}
-	s.Set("h", credentials.Entry{Token: "old"}, false)
-	s.Set("h", credentials.Entry{Token: "new"}, false)
+	s.Set("h", credentials.Entry{Token: "old"})
+	s.Set("h", credentials.Entry{Token: "new"})
 	got, _ := s.Get("h")
 	if got.Token != "new" {
 		t.Errorf("expected token to be overwritten, got %q", got.Token)
 	}
 }
 
-func TestDefaultHost_NoneSetReturnsEmpty(t *testing.T) {
-	s := &credentials.Store{}
-	s.Set("h", credentials.Entry{Token: "t"}, false)
-	if h := s.DefaultHost(); h != "" {
-		t.Errorf("expected empty default host, got %q", h)
+// TestLoad_IgnoresUnknownKeys: a file with a key the CLI does not know,
+// such as default, loads with its tokens, and the next save leaves the
+// key out.
+func TestLoad_IgnoresUnknownKeys(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "creds.toml")
+	file := `[registry."airchain.live"]
+token = "airchain_pat_AAA"
+default = true
+
+[registry."localhost:3000"]
+token = "dev_BBB"
+`
+	if err := os.WriteFile(path, []byte(file), 0o600); err != nil {
+		t.Fatalf("seed: %v", err)
+	}
+	s, err := credentials.Load(path)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	for host, token := range map[string]string{"airchain.live": "airchain_pat_AAA", "localhost:3000": "dev_BBB"} {
+		if e, ok := s.Get(host); !ok || e.Token != token {
+			t.Errorf("%s entry = %+v, want token %q", host, e, token)
+		}
+	}
+	if err := credentials.Save(path, s); err != nil {
+		t.Fatalf("Save: %v", err)
+	}
+	saved, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read back: %v", err)
+	}
+	if strings.Contains(string(saved), "default") {
+		t.Errorf("the saved file still has the key:\n%s", saved)
 	}
 }

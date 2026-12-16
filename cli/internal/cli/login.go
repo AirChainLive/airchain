@@ -37,7 +37,10 @@ registry's pages is the registry's choice), then:
 A token with the read scope is enough to search and pull. Publishing
 needs publish:write.
 
-Without --registry the CLI uses its configured default registry.
+The registry is the one --registry names, else the one
+$AIRCHAIN_REGISTRY_URL names, else https://airchain.live. A login does
+not change which registry the other commands use.
+
 The token is read from stdin when not piped via --token. The file is
 keyed by the registry hostname so you can be logged into several
 registries (a public one, your own, a local docker compose) at once.
@@ -99,9 +102,7 @@ Path resolution:
 			if err != nil {
 				return NewExit(1, "load credentials: %s", err.Error())
 			}
-			// First login becomes the default automatically.
-			isDefault := store.DefaultHost() == "" || store.DefaultHost() == client.Host()
-			store.Set(client.Host(), credentials.Entry{Token: pat}, isDefault)
+			store.Set(client.Host(), credentials.Entry{Token: pat})
 
 			path, err := credentials.DefaultPath()
 			if err != nil {
