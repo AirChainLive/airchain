@@ -182,8 +182,8 @@ jobs:
 
       - name: Run the quickstart with the published images
         # What "docker compose up" runs: the quickstart of this commit with
-        # the images on airchain.live. A change that needs images that are
-        # not published fails here until they are.
+        # the node images on airchain.live. A change that needs images that
+        # are not published fails here until they are.
         run: QUICKSTART_IMAGES=published bash examples/quickstart/check-quickstart.sh
 
       - name: Write the images to archives

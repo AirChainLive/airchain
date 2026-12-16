@@ -13,7 +13,7 @@ An open specification for MXL media functions and the flow of media between them
 | **Licensing profile** | Run-time entitlements for licensed nodes: leases from a licence server, in the vocabulary of IAMT Dynamic Software Licensing. Provisional: one prototype implements it. | [Draft 0.1, provisional](docs/spec/licensing-profile.md) |
 | **Catalog** | The open reference set: `catalog/example/` (four free quickstart nodes, and two airchains that connect them: `quickstart` and `file-playout`). The spec curates only the open MXL flows, these reference nodes and these airchains; vendors publish their own documents to a registry through the registry API and own their licensing and deprecation. | — |
 | **CLI** | `airchain validate`, `inspect`, `search`, `pull`, `login`, `publish`, `preview`. Go, in `cli/`. | — |
-| **Quickstart** | Four containers built on MXL v1.1.0 that play a test pattern through an MXL domain and record it. `examples/quickstart`, images in `docker/`. The same graph is in the catalog as an airchain, `catalog/example/quickstart.airchain`. | — |
+| **Quickstart** | Three containers: two nodes built on MXL v1.1.0, which play a test pattern through an MXL domain and record it, and a Python script that takes them live. `examples/quickstart`, node images in `docker/`. The same graph is in the catalog as an airchain, `catalog/example/quickstart.airchain`. | — |
 
 ## Where it stands (2026-12-03)
 

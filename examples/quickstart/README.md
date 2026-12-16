@@ -46,8 +46,10 @@ directory and its `domain_def.json` stay until you remove them or the host
 restarts.
 
 The images of the two nodes come from `airchain.live`, where they are
-published for linux/amd64 and linux/arm64, about 300 MB each. Docker pulls
-them on the first run, without a login.
+published for linux/amd64 and linux/arm64, about 300 MB each. The
+`platform` service runs the script `go-live.py` in a third image,
+`python:3.12-alpine` from Docker Hub. Docker pulls all three on the first
+run, without a login.
 
 ## Run it
 
@@ -265,7 +267,7 @@ of 100 gets this answer:
 
 | File | What it is |
 |---|---|
-| `docker-compose.yaml` | The two nodes, `test-pattern` and `file-record`, with their images from `airchain.live`, the shared MXL Domain, and the one-shot `platform` service. |
+| `docker-compose.yaml` | The two nodes, `test-pattern` and `file-record`, with their images from `airchain.live`, the shared MXL Domain, and the one-shot `platform` service, with `python:3.12-alpine` from Docker Hub. |
 | `docker-compose.build.yaml` | Added to the first file, it builds the two images on this machine. |
 | `go-live.py` | The platform: writes the Domain's `domain_def.json`, pushes the settings, matches Senders and Receivers to ports by their group hints, and activates them over IS-05. Python standard library only. |
 | `check-quickstart.sh` | Runs the graph with the built or the published images and checks that the flows go live and the recording grows and plays. |
@@ -278,9 +280,9 @@ No file here holds a flow id. The nodes get every flow id over IS-05: the
 test pattern chooses each one when the platform stages `"auto"`, and the
 platform hands it to the recorder.
 
-The images are built from `../../docker/Dockerfile`, one target each. See
-[`../../docker/README.md`](../../docker/README.md) for what runs inside
-them.
+The images of the two nodes are built from `../../docker/Dockerfile`, one
+target each. See [`../../docker/README.md`](../../docker/README.md) for
+what runs inside them.
 
 ## The same graph as an airchain
 
@@ -364,7 +366,8 @@ is a second one: `file-loop` into `file-record`.
   (CMake and vcpkg), the MXL GStreamer plugin, and the NMOS libraries
   (Conan) from source. The four images share their build stages, so the
   next image takes seconds. `docker compose up` builds nothing: it pulls
-  the published images.
+  the images of the two nodes from `airchain.live` and
+  `python:3.12-alpine` from Docker Hub.
 
 ## What's next
 
